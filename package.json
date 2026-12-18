@@ -1,0 +1,30 @@
+{
+  "name": "school-admission-crm",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,renderer,desktop -c green,cyan,blue --kill-others-on-fail \"npm run dev -w @crm/api\" \"npm run dev -w @crm/renderer\" \"npm run dev -w @crm/desktop\"",
+    "build": "npm run build -w @crm/api && npm run build -w @crm/renderer && npm run build -w @crm/desktop",
+    "lint": "eslint packages/api/src packages/desktop/src packages/renderer/src",
+    "lint:fix": "eslint packages/api/src packages/desktop/src packages/renderer/src --fix",
+    "format": "prettier --write \"packages/*/src/**/*.{ts,tsx,json}\" \"*.json\" \"*.md\"",
+    "format:check": "prettier --check \"packages/*/src/**/*.{ts,tsx,json}\"",
+    "type-check": "npm run type-check --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "eslint": "^9.13.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.3.3",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.11.0",
+    "wait-on": "^9.5.1"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

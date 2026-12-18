@@ -1,0 +1,91 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Query,
+  UseGuards,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { UsersService } from '../users/users.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Role, User } from '../users/schemas/user.schema';
+import { CreateEmployeeDto } from './dto/create-employee.dto';
+import { UpdateEmployeeDto } from './dto/update-employee.dto';
+
+@Controller('employees')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN, Role.SUPER_ADMIN)
+export class EmployeesController {
+  constructor(private readonly usersService: UsersService) {}
+
+  @Post()
+  async create(@Body() createEmployeeDto: CreateEmployeeDto, @CurrentUser() currentUser: User) {
+    if (createEmployeeDto.role === Role.SUPER_ADMIN && currentUser.role !== Role.SUPER_ADMIN) {
+      throw new ForbiddenException('Only a SUPER_ADMIN can create another SUPER_ADMIN');
+    }
+
+    const passwordHash = await bcrypt.hash(createEmployeeDto.password, 10);
+    const userToCreate = {
+      ...createEmployeeDto,
+      passwordHash,
+    };
+
+    // Create does not include password due to schema rules
+    return this.usersService.create(userToCreate);
+  }
+
+  @Get()
+  async findAll(
+    @Query('skip') skip = '0',
+    @Query('limit') limit = '50',
+    @Query('search') search?: string,
+  ) {
+    return this.usersService.findAll(parseInt(skip), parseInt(limit), search);
+  }
+
+  @Get(':id')
+  async findOne(@Param('id') id: string) {
+    const user = await this.usersService.findById(id);
+    if (!user) throw new NotFoundException('Employee not found');
+    return user;
+  }
+
+  @Patch(':id')
+  async update(
+    @Param('id') id: string,
+    @Body() updateEmployeeDto: UpdateEmployeeDto,
+    @CurrentUser() currentUser: User,
+  ) {
+    const targetUser = await this.usersService.findById(id);
+    if (!targetUser) throw new NotFoundException('Employee not found');
+
+    // Prevent self-privilege escalation (cannot modify own role)
+    if (
+      id === currentUser.id &&
+      updateEmployeeDto.role &&
+      updateEmployeeDto.role !== targetUser.role
+    ) {
+      throw new ForbiddenException('You cannot modify your own role');
+    }
+
+    // Only SUPER_ADMIN can modify a SUPER_ADMIN
+    if (targetUser.role === Role.SUPER_ADMIN && currentUser.role !== Role.SUPER_ADMIN) {
+      throw new ForbiddenException('You do not have permission to modify a SUPER_ADMIN');
+    }
+
+    // Only SUPER_ADMIN can assign the SUPER_ADMIN role
+    if (updateEmployeeDto.role === Role.SUPER_ADMIN && currentUser.role !== Role.SUPER_ADMIN) {
+      throw new ForbiddenException('You do not have permission to grant SUPER_ADMIN privileges');
+    }
+
+    return this.usersService.update(id, updateEmployeeDto);
+  }
+}

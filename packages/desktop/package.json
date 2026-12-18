@@ -1,0 +1,32 @@
+{
+  "name": "@crm/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron desktop shell for School Admission CRM",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "wait-on http://localhost:5173 http://localhost:3001/api/health && tsc -p tsconfig.json && electron dist/main.js",
+    "build": "tsc -p tsconfig.json && electron-builder",
+    "build:ts": "tsc -p tsconfig.json",
+    "type-check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.6",
+    "electron": "32.3.3",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "electronVersion": "32.3.3",
+    "appId": "com.weandyou.schooladmissioncrm",
+    "productName": "School Admission CRM",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*"
+    ],
+    "win": {
+      "target": "nsis"
+    }
+  }
+}
