@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
-
-// ── Types ─────────────────────────────────────────────────────────────────────
+import type { Page } from '../App';
 
 interface School {
   _id: string;
@@ -39,17 +38,16 @@ interface CallRecord {
 interface LeadsProps {
   token: string;
   role: string;
-  onNavigate?: (page: any) => void;
+  onNavigate?: (page: Page) => void;
+  onOpenProfile?: (leadId: string) => void;
 }
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const canManage = (role: string) => role === 'ADMIN' || role === 'SUPER_ADMIN';
 
 const badge = (active: boolean) => (
   <span
-    className={`inline-flex rounded-full px-2 text-xs font-semibold leading-5 ${
-      active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+    className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+      active ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
     }`}
   >
     {active ? 'Active' : 'Inactive'}
@@ -58,7 +56,7 @@ const badge = (active: boolean) => (
 
 const outcomeBadge = (outcome: CallOutcome) => {
   const map: Record<CallOutcome, string> = {
-    INTERESTED: 'bg-green-100 text-green-800',
+    INTERESTED: 'bg-emerald-100 text-emerald-800',
     NOT_INTERESTED: 'bg-red-100 text-red-800',
     NOT_RECEIVED: 'bg-slate-100 text-slate-600',
   };
@@ -68,9 +66,7 @@ const outcomeBadge = (outcome: CallOutcome) => {
     NOT_RECEIVED: 'Not Received',
   };
   return (
-    <span
-      className={`inline-flex rounded-full px-2 text-xs font-semibold leading-5 ${map[outcome]}`}
-    >
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${map[outcome]}`}>
       {labels[outcome]}
     </span>
   );
@@ -79,17 +75,31 @@ const outcomeBadge = (outcome: CallOutcome) => {
 const schoolName = (s: Lead['schoolId']) =>
   typeof s === 'object' && s !== null ? (s as School).name : String(s);
 
-// ── Component ─────────────────────────────────────────────────────────────────
+const schoolIdVal = (s: Lead['schoolId']) =>
+  typeof s === 'object' && s !== null ? (s as School)._id : String(s);
 
-export default function Leads({ token, role, onNavigate }: LeadsProps): React.JSX.Element {
+type SortKey = 'name' | 'school' | 'classSection' | 'enquiryDate' | 'status';
+
+export default function Leads({
+  token,
+  role,
+  onNavigate,
+  onOpenProfile,
+}: LeadsProps): React.JSX.Element {
   const isManager = canManage(role);
 
-  // Lead list state
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [schools, setSchools] = useState<School[]>([]);
   const [total, setTotal] = useState(0);
   const [skip, setSkip] = useState(0);
   const limit = 50;
   const [search, setSearch] = useState('');
+  const [schoolFilter, setSchoolFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [classFilter, setClassFilter] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('enquiryDate');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
 
   // Form state
@@ -104,7 +114,7 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
   });
   const [formError, setFormError] = useState('');
 
-  // Call panel state
+  // Quick call panel state
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [callsLoading, setCallsLoading] = useState(false);
@@ -116,30 +126,128 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
   const [callFollowUpNote, setCallFollowUpNote] = useState('');
   const [callError, setCallError] = useState('');
 
-  // Fetch leads
+  const fetchSchools = useCallback(async () => {
+    try {
+      const res: any = await apiFetch('/schools?limit=200', token);
+      setSchools(res?.data ?? []);
+    } catch {
+      setSchools([]);
+    }
+  }, [token]);
+
   const fetchLeads = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         skip: String(skip),
         limit: String(limit),
-        ...(search ? { search } : {}),
       });
+      if (search.trim()) params.set('search', search.trim());
+      if (schoolFilter) params.set('schoolId', schoolFilter);
       const data: any = await apiFetch(`/leads?${params}`, token);
       setLeads(data.data ?? []);
       setTotal(data.total ?? 0);
-    } catch (e: any) {
+    } catch {
       setLeads([]);
     } finally {
       setLoading(false);
     }
-  }, [token, skip, search]);
+  }, [token, skip, search, schoolFilter]);
 
   useEffect(() => {
-    fetchLeads();
+    void fetchSchools();
+  }, [fetchSchools]);
+
+  useEffect(() => {
+    void fetchLeads();
   }, [fetchLeads]);
 
-  // Fetch call history for a lead
+  const availableClasses = useMemo(() => {
+    const set = new Set<string>();
+    leads.forEach((l) => {
+      if (l.classSection) set.add(l.classSection);
+    });
+    return Array.from(set).sort();
+  }, [leads]);
+
+  const filteredAndSorted = useMemo(() => {
+    const filtered = leads.filter((l) => {
+      if (statusFilter === 'ACTIVE' && !l.isActive) return false;
+      if (statusFilter === 'INACTIVE' && l.isActive) return false;
+      if (classFilter && (l.classSection ?? '') !== classFilter) return false;
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      if (sortKey === 'name') return a.name.localeCompare(b.name) * dir;
+      if (sortKey === 'school') return schoolName(a.schoolId).localeCompare(schoolName(b.schoolId)) * dir;
+      if (sortKey === 'classSection')
+        return (a.classSection ?? '').localeCompare(b.classSection ?? '') * dir;
+      if (sortKey === 'status') return ((a.isActive ? 1 : 0) - (b.isActive ? 1 : 0)) * dir;
+      const da = a.enquiryDate ? new Date(a.enquiryDate).getTime() : 0;
+      const db = b.enquiryDate ? new Date(b.enquiryDate).getTime() : 0;
+      return (da - db) * dir;
+    });
+  }, [leads, statusFilter, classFilter, sortKey, sortDir]);
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredAndSorted.length && filteredAndSorted.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredAndSorted.map((l) => l._id)));
+    }
+  };
+
+  const toggleRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const exportSelectedCsv = () => {
+    const rows = filteredAndSorted.filter((l) => selectedIds.has(l._id));
+    if (!rows.length) return;
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['School', 'Name', 'Class', 'Phone', 'Alt Phone', 'Email', 'Designation', 'Status'];
+    const lines = [
+      header.join(','),
+      ...rows.map((l) =>
+        [
+          schoolName(l.schoolId),
+          l.name,
+          l.classSection ?? '',
+          l.phone ?? '',
+          l.phone2 ?? '',
+          l.email ?? '',
+          l.designation ?? '',
+          l.isActive ? 'Active' : 'Inactive',
+        ]
+          .map(esc)
+          .join(','),
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leads-selected-${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const openCallPanel = async (lead: Lead) => {
     setSelectedLead(lead);
     setShowCallForm(false);
@@ -155,10 +263,9 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
     }
   };
 
-  // Form open/reset helpers
   const openCreate = () => {
     setEditId(null);
-    setForm({ schoolId: '', name: '', phone: '', email: '', designation: '' });
+    setForm({ schoolId: schools[0]?._id ?? '', name: '', phone: '', email: '', designation: '' });
     setFormError('');
     setShowForm(true);
   };
@@ -166,7 +273,7 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
   const openEdit = (lead: Lead) => {
     setEditId(lead._id);
     setForm({
-      schoolId: typeof lead.schoolId === 'object' ? (lead.schoolId as School)._id : '',
+      schoolId: schoolIdVal(lead.schoolId),
       name: lead.name,
       phone: lead.phone ?? '',
       email: lead.email ?? '',
@@ -196,7 +303,7 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
         await apiFetch('/leads', token, { method: 'POST', body: JSON.stringify(body) });
       }
       setShowForm(false);
-      fetchLeads();
+      void fetchLeads();
     } catch (e: any) {
       setFormError(e.message);
     }
@@ -209,14 +316,13 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
         method: 'PATCH',
         body: JSON.stringify({ isActive: !lead.isActive }),
       });
-      fetchLeads();
+      void fetchLeads();
       if (selectedLead?._id === lead._id) setSelectedLead({ ...lead, isActive: !lead.isActive });
     } catch (e: any) {
       alert(e.message);
     }
   };
 
-  // Record a call
   const handleRecordCall = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLead) return;
@@ -252,7 +358,6 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
       setCallNote('');
       setCallFollowUpDate('');
       setCallFollowUpNote('');
-      // Refresh call history
       const data: any = await apiFetch(`/leads/${selectedLead._id}/calls`, token);
       setCalls(Array.isArray(data) ? data : []);
     } catch (e: any) {
@@ -260,28 +365,36 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
     }
   };
 
-  // ── Render ────────────────────────────────────────────────────────────────────
+  const sortIndicator = (key: SortKey) =>
+    sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
 
   return (
-    <div className="flex h-full gap-4 overflow-hidden">
+    <div className="flex h-full flex-col gap-4 lg:flex-row lg:overflow-hidden">
       {/* Main panel */}
-      <div className="flex flex-1 flex-col gap-4 overflow-auto">
+      <div className="flex min-w-0 flex-1 flex-col gap-4 lg:overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-slate-800">Leads / Contacts</h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">Lead Management</h2>
+            <p className="text-xs text-slate-500">
+              Filter, sort, export, and open full student enquiry profiles.
+            </p>
+          </div>
           {isManager && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {onNavigate && (
                 <button
+                  type="button"
                   onClick={() => onNavigate('bulk-import')}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:text-sm"
                 >
-                  Bulk Import (Excel/CSV)
+                  Bulk Import
                 </button>
               )}
               <button
+                type="button"
                 onClick={openCreate}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
+                className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 sm:text-sm"
               >
                 + Add Contact
               </button>
@@ -289,65 +402,147 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
           )}
         </div>
 
-        {/* Search */}
-        <input
-          type="text"
-          placeholder="Search name, phone, email, designation…"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setSkip(0);
-          }}
-          className="w-full max-w-md rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
-        />
+        {/* Multi-filter Toolbar */}
+        <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+          <input
+            type="text"
+            placeholder="Search name, phone, email…"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setSkip(0);
+            }}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          />
 
-        {/* Form */}
+          <select
+            value={schoolFilter}
+            onChange={(e) => {
+              setSchoolFilter(e.target.value);
+              setSkip(0);
+            }}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All Schools</option>
+            {schools.map((s) => (
+              <option key={s._id} value={s._id}>
+                {s.name} ({s.code})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active Only</option>
+            <option value="INACTIVE">Inactive Only</option>
+          </select>
+
+          <select
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">All Classes</option>
+            {availableClasses.map((cls) => (
+              <option key={cls} value={cls}>
+                Class {cls}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Bulk selection bar */}
+        {selectedIds.size > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs">
+            <span className="font-semibold text-blue-900">
+              {selectedIds.size} lead(s) selected
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={exportSelectedCsv}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700"
+              >
+                Export Selected CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-100"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Create/Edit Form */}
         {showForm && isManager && (
-          <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 className="mb-3 font-medium text-slate-800">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h3 className="mb-3 font-semibold text-slate-800">
               {editId ? 'Edit Contact' : 'New Contact'}
             </h3>
             {formError && <p className="mb-2 text-sm text-red-600">{formError}</p>}
-            <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {!editId && (
-                <div className="col-span-2">
-                  <label className="mb-1 block text-xs text-slate-500">School ID</label>
-                  <input
-                    required
-                    value={form.schoolId}
-                    onChange={(e) => setForm({ ...form, schoolId: e.target.value })}
-                    placeholder="MongoDB ObjectId of school"
-                    className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
-                  />
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-600">School *</label>
+                  {schools.length > 0 ? (
+                    <select
+                      required
+                      value={form.schoolId}
+                      onChange={(e) => setForm({ ...form, schoolId: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">Select school</option>
+                      {schools.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      required
+                      value={form.schoolId}
+                      onChange={(e) => setForm({ ...form, schoolId: e.target.value })}
+                      placeholder="School ID"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  )}
                 </div>
               )}
               {[
                 { key: 'name', label: 'Name *', required: true },
                 { key: 'phone', label: 'Phone', required: false },
                 { key: 'email', label: 'Email', required: false },
-                { key: 'designation', label: 'Designation', required: false },
+                { key: 'designation', label: 'Designation / Enquiry Type', required: false },
               ].map(({ key, label, required }) => (
                 <div key={key}>
-                  <label className="mb-1 block text-xs text-slate-500">{label}</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">{label}</label>
                   <input
                     required={required}
                     value={(form as any)[key]}
                     onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
               ))}
-              <div className="col-span-2 flex gap-2">
+              <div className="flex gap-2 sm:col-span-2">
                 <button
                   type="submit"
-                  className="rounded-md bg-green-600 px-4 py-2 text-sm text-white hover:bg-green-700"
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                 >
                   {editId ? 'Save' : 'Create'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowForm(false)}
-                  className="rounded-md border px-4 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
                 >
                   Cancel
                 </button>
@@ -356,99 +551,261 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
           </div>
         )}
 
-        {/* Table */}
+        {/* Data View */}
         {loading ? (
-          <div className="py-8 text-center text-slate-500">Loading…</div>
+          <div className="py-10 text-center text-sm text-slate-500">Loading leads…</div>
         ) : (
-          <div className="overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
-            <table className="min-w-full divide-y divide-slate-200">
-              <thead className="bg-slate-50">
-                <tr>
-                  {['School', 'Name', 'Phone', 'Email', 'Designation', 'Status', 'Actions'].map(
-                    (h) => (
-                      <th
-                        key={h}
-                        className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500"
-                      >
-                        {h}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 bg-white">
-                {leads.map((lead) => (
-                  <tr key={lead._id} className={selectedLead?._id === lead._id ? 'bg-blue-50' : ''}>
-                    <td className="px-4 py-3 text-sm text-slate-500">
-                      {schoolName(lead.schoolId)}
-                    </td>
-                    <td className="px-4 py-3 text-sm font-medium text-slate-900">{lead.name}</td>
-                    <td className="px-4 py-3 text-sm text-slate-500">
-                      <div>{lead.phone ?? '—'}</div>
-                      {lead.phone2 && (
-                        <div className="text-xs text-slate-400">Alt: {lead.phone2}</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-slate-500">{lead.email ?? '—'}</td>
-                    <td className="px-4 py-3 text-sm text-slate-500">{lead.designation ?? '—'}</td>
-                    <td className="px-4 py-3">{badge(lead.isActive)}</td>
-                    <td className="space-x-3 px-4 py-3 text-sm font-medium">
+          <>
+            {/* Mobile Cards */}
+            <div className="space-y-3 md:hidden">
+              {filteredAndSorted.map((lead) => (
+                <div
+                  key={lead._id}
+                  className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(lead._id)}
+                        onChange={() => toggleRow(lead._id)}
+                        className="mt-1 rounded border-slate-300"
+                      />
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile?.(lead._id)}
+                          className="text-left text-sm font-bold text-blue-700 hover:underline"
+                        >
+                          {lead.name}
+                        </button>
+                        <p className="text-xs text-slate-500">
+                          {schoolName(lead.schoolId)}
+                          {lead.classSection ? ` · Class ${lead.classSection}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    {badge(lead.isActive)}
+                  </div>
+
+                  <div className="mt-2 space-y-0.5 text-xs text-slate-600">
+                    <p>Phone: {lead.phone ?? '—'}{lead.phone2 ? ` / ${lead.phone2}` : ''}</p>
+                    <p>Email: {lead.email ?? '—'}</p>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {onOpenProfile && (
                       <button
-                        onClick={() => openCallPanel(lead)}
-                        className="text-blue-600 hover:text-blue-900"
+                        type="button"
+                        onClick={() => onOpenProfile(lead._id)}
+                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white"
                       >
-                        Calls
+                        Profile
                       </button>
-                      {isManager && (
-                        <button
-                          onClick={() => openEdit(lead)}
-                          className="text-slate-600 hover:text-slate-900"
-                        >
-                          Edit
-                        </button>
-                      )}
-                      {isManager && (
-                        <button
-                          onClick={() => toggleActive(lead)}
-                          className={
-                            lead.isActive
-                              ? 'text-red-600 hover:text-red-900'
-                              : 'text-green-600 hover:text-green-900'
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void openCallPanel(lead)}
+                      className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
+                    >
+                      Calls
+                    </button>
+                    {isManager && (
+                      <button
+                        type="button"
+                        onClick={() => openEdit(lead)}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700"
+                      >
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {filteredAndSorted.length === 0 && (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  No contacts found matching the current filters.
+                </div>
+              )}
+            </div>
+
+            {/* Desktop/Tablet Table */}
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200">
+                  <thead className="bg-slate-50">
+                    <tr>
+                      <th className="px-3 py-3 text-left">
+                        <input
+                          type="checkbox"
+                          checked={
+                            filteredAndSorted.length > 0 &&
+                            selectedIds.size === filteredAndSorted.length
                           }
-                        >
-                          {lead.isActive ? 'Deactivate' : 'Activate'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {leads.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
-                      No contacts found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                          onChange={toggleSelectAll}
+                          aria-label="Select all"
+                          className="rounded border-slate-300"
+                        />
+                      </th>
+                      <th
+                        onClick={() => toggleSort('name')}
+                        className="cursor-pointer px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800"
+                      >
+                        Student Name{sortIndicator('name')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('school')}
+                        className="cursor-pointer px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800"
+                      >
+                        School{sortIndicator('school')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('classSection')}
+                        className="cursor-pointer px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800"
+                      >
+                        Class{sortIndicator('classSection')}
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Contact
+                      </th>
+                      <th
+                        onClick={() => toggleSort('enquiryDate')}
+                        className="cursor-pointer px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800"
+                      >
+                        Enquiry{sortIndicator('enquiryDate')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('status')}
+                        className="cursor-pointer px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800"
+                      >
+                        Status{sortIndicator('status')}
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {filteredAndSorted.map((lead) => (
+                      <tr
+                        key={lead._id}
+                        className={`hover:bg-slate-50 ${selectedLead?._id === lead._id ? 'bg-blue-50/70' : ''}`}
+                      >
+                        <td className="px-3 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(lead._id)}
+                            onChange={() => toggleRow(lead._id)}
+                            className="rounded border-slate-300"
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-sm">
+                          {onOpenProfile ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProfile(lead._id)}
+                              className="font-semibold text-blue-700 hover:underline"
+                            >
+                              {lead.name}
+                            </button>
+                          ) : (
+                            <span className="font-semibold text-slate-900">{lead.name}</span>
+                          )}
+                          {lead.designation && (
+                            <div className="text-xs text-slate-400">{lead.designation}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-slate-600">
+                          {schoolName(lead.schoolId)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-slate-600">
+                          {lead.classSection ?? '—'}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-slate-600">
+                          <div>{lead.phone ?? '—'}</div>
+                          {lead.email && <div className="text-xs text-slate-400">{lead.email}</div>}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-500">
+                          {lead.enquiryDate
+                            ? new Date(lead.enquiryDate).toLocaleDateString()
+                            : '—'}
+                        </td>
+                        <td className="px-4 py-3">{badge(lead.isActive)}</td>
+                        <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right text-xs font-semibold">
+                          {onOpenProfile && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProfile(lead._id)}
+                              className="rounded bg-slate-100 px-2 py-1 text-slate-800 hover:bg-slate-200"
+                            >
+                              Profile
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void openCallPanel(lead)}
+                            className="rounded bg-blue-50 px-2 py-1 text-blue-700 hover:bg-blue-100"
+                          >
+                            Calls
+                          </button>
+                          {isManager && (
+                            <button
+                              type="button"
+                              onClick={() => openEdit(lead)}
+                              className="text-slate-600 hover:text-slate-900"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {isManager && (
+                            <button
+                              type="button"
+                              onClick={() => void toggleActive(lead)}
+                              className={
+                                lead.isActive
+                                  ? 'text-red-600 hover:text-red-800'
+                                  : 'text-emerald-600 hover:text-emerald-800'
+                              }
+                            >
+                              {lead.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredAndSorted.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-8 text-center text-sm text-slate-500">
+                          No contacts found matching the current filters.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
         )}
 
         {/* Pagination */}
-        <div className="flex items-center justify-between text-sm text-slate-500">
-          <span>{total} total</span>
+        <div className="flex items-center justify-between text-xs text-slate-500 sm:text-sm">
+          <span>
+            Showing {filteredAndSorted.length} of {total} total leads
+          </span>
           <div className="flex gap-2">
             <button
+              type="button"
               disabled={skip === 0}
               onClick={() => setSkip(Math.max(0, skip - limit))}
-              className="rounded border px-3 py-1 disabled:opacity-40"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1 disabled:opacity-40"
             >
               Prev
             </button>
             <button
+              type="button"
               disabled={skip + limit >= total}
               onClick={() => setSkip(skip + limit)}
-              className="rounded border px-3 py-1 disabled:opacity-40"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1 disabled:opacity-40"
             >
               Next
             </button>
@@ -456,12 +813,12 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
         </div>
       </div>
 
-      {/* Call panel */}
+      {/* Quick Call Side Panel */}
       {selectedLead && (
-        <div className="w-80 shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200">
-          <div className="flex items-center justify-between">
+        <div className="w-full shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:w-80 lg:overflow-y-auto">
+          <div className="flex items-start justify-between">
             <div>
-              <h3 className="font-semibold text-slate-800">{selectedLead.name}</h3>
+              <h3 className="font-semibold text-slate-900">{selectedLead.name}</h3>
               <p className="text-xs text-slate-500">{schoolName(selectedLead.schoolId)}</p>
               {selectedLead.classSection && (
                 <p className="text-xs font-medium text-blue-600">
@@ -471,38 +828,42 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
               <div className="mt-1 text-xs text-slate-600">
                 <div>Primary: {selectedLead.phone ?? '—'}</div>
                 {selectedLead.phone2 && <div>Alt: {selectedLead.phone2}</div>}
-                {selectedLead.address && (
-                  <div className="truncate text-slate-400" title={selectedLead.address}>
-                    📍 {selectedLead.address}
-                  </div>
-                )}
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setSelectedLead(null)}
               className="text-slate-400 hover:text-slate-600"
             >
               ✕
             </button>
           </div>
-          <p className="text-xs">{badge(selectedLead.isActive)}</p>
 
-          {/* Record call button */}
+          <div className="flex items-center gap-2">
+            {badge(selectedLead.isActive)}
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={() => onOpenProfile(selectedLead._id)}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                Open full profile →
+              </button>
+            )}
+          </div>
+
           {!showCallForm && (
             <button
+              type="button"
               onClick={() => setShowCallForm(true)}
-              className="w-full rounded-md bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-700"
+              className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700"
             >
               + Record Call
             </button>
           )}
 
-          {/* Call form */}
           {showCallForm && (
-            <form
-              onSubmit={handleRecordCall}
-              className="space-y-2 rounded-md border border-slate-200 p-3"
-            >
+            <form onSubmit={handleRecordCall} className="space-y-2 rounded-xl border border-slate-200 p-3">
               <h4 className="text-sm font-medium text-slate-700">New Call</h4>
               {callError && <p className="text-xs text-red-600">{callError}</p>}
               <div>
@@ -510,7 +871,7 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
                 <select
                   value={callOutcome}
                   onChange={(e) => setCallOutcome(e.target.value as CallOutcome)}
-                  className="w-full rounded border border-slate-300 p-1.5 text-sm"
+                  className="w-full rounded-lg border border-slate-300 p-1.5 text-sm"
                 >
                   <option value="NOT_RECEIVED">Not Received</option>
                   <option value="NOT_INTERESTED">Not Interested</option>
@@ -519,65 +880,55 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
               </div>
               {callOutcome === 'NOT_INTERESTED' && (
                 <>
-                  <div>
-                    <label className="mb-1 block text-xs text-slate-500">Reason</label>
-                    <input
-                      value={callReason}
-                      onChange={(e) => setCallReason(e.target.value)}
-                      placeholder="e.g. Budget constraints"
-                      className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-slate-500">Note</label>
-                    <textarea
-                      value={callNote}
-                      onChange={(e) => setCallNote(e.target.value)}
-                      rows={2}
-                      className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
-                    />
-                  </div>
+                  <input
+                    value={callReason}
+                    onChange={(e) => setCallReason(e.target.value)}
+                    placeholder="Reason *"
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+                  />
+                  <textarea
+                    value={callNote}
+                    onChange={(e) => setCallNote(e.target.value)}
+                    placeholder="Note *"
+                    rows={2}
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+                  />
                 </>
               )}
               {callOutcome === 'INTERESTED' && (
                 <>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-emerald-800">
-                      Follow-up Date & Time * (Mandatory)
+                      Follow-up Date &amp; Time * (Mandatory)
                     </label>
                     <input
                       type="datetime-local"
                       required
                       value={callFollowUpDate}
                       onChange={(e) => setCallFollowUpDate(e.target.value)}
-                      className="w-full rounded border border-emerald-300 bg-white px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-emerald-300 bg-white px-2 py-1.5 text-sm"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-slate-500">
-                      Follow-up Note (Optional)
-                    </label>
-                    <textarea
-                      value={callFollowUpNote}
-                      onChange={(e) => setCallFollowUpNote(e.target.value)}
-                      placeholder="e.g. Schedule visit, discussion agenda..."
-                      rows={2}
-                      className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
-                    />
-                  </div>
+                  <textarea
+                    value={callFollowUpNote}
+                    onChange={(e) => setCallFollowUpNote(e.target.value)}
+                    placeholder="Follow-up note (optional)"
+                    rows={2}
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+                  />
                 </>
               )}
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="flex-1 rounded-md bg-green-600 py-1.5 text-sm text-white hover:bg-green-700"
+                  className="flex-1 rounded-lg bg-emerald-600 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700"
                 >
                   Save
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCallForm(false)}
-                  className="rounded-md border px-3 py-1.5 text-sm"
+                  className="rounded-lg border px-3 py-1.5 text-sm"
                 >
                   Cancel
                 </button>
@@ -585,8 +936,7 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
             </form>
           )}
 
-          {/* Call history */}
-          <h4 className="text-xs font-medium uppercase tracking-wider text-slate-500">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Call History
           </h4>
           {callsLoading ? (
@@ -596,18 +946,16 @@ export default function Leads({ token, role, onNavigate }: LeadsProps): React.JS
           ) : (
             <ul className="space-y-2">
               {calls.map((c) => (
-                <li key={c._id} className="rounded-md border border-slate-100 p-2 text-sm">
+                <li key={c._id} className="rounded-lg border border-slate-100 p-2.5 text-sm">
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-slate-700">Call #{c.callNumber}</span>
+                    <span className="font-medium text-slate-800">Call #{c.callNumber}</span>
                     {outcomeBadge(c.outcome)}
                   </div>
                   <div className="mt-1 text-xs text-slate-500">
                     {new Date(c.calledAt).toLocaleString()}
                     {c.employeeId && ` · ${c.employeeId.name}`}
                   </div>
-                  {c.reason && (
-                    <div className="mt-1 text-xs text-slate-600">Reason: {c.reason}</div>
-                  )}
+                  {c.reason && <div className="mt-1 text-xs text-slate-600">Reason: {c.reason}</div>}
                   {c.note && <div className="mt-0.5 text-xs text-slate-500">Note: {c.note}</div>}
                 </li>
               ))}

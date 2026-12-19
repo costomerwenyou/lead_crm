@@ -1,5 +1,5 @@
-﻿import { IsEnum, IsOptional, IsString } from 'class-validator';
-import { ApplicationStatus } from '../schemas/application.schema';
+import { IsDateString, IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { ApplicationStatus, FeeStatus } from '../schemas/application.schema';
 
 export class UpdateApplicationDto {
   @IsOptional()
@@ -13,4 +13,25 @@ export class UpdateApplicationDto {
   @IsOptional()
   @IsString()
   institution?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalFee?: number;
+
+  @IsOptional()
+  @IsEnum(FeeStatus)
+  feeStatus?: FeeStatus;
+
+  @IsOptional()
+  @IsString()
+  admissionNumber?: string;
+
+  @IsOptional()
+  @IsDateString()
+  admissionDate?: string;
+
+  @IsOptional()
+  @IsString()
+  academicYear?: string;
 }

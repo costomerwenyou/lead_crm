@@ -1,4 +1,4 @@
-import { IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsMongoId, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateApplicationDto {
   @IsMongoId()
@@ -19,4 +19,13 @@ export class CreateApplicationDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalFee?: number;
+
+  @IsOptional()
+  @IsString()
+  academicYear?: string;
 }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { apiFetch } from '../api';
+import { API_URL, apiFetch } from '../api';
 
 interface ReportsProps {
   token: string;
@@ -111,8 +111,8 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
   const handleExport = async (type: string) => {
     const query = buildQuery();
     try {
-      const apiUrl = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3000';
-      const res = await fetch(`${apiUrl}/reports/export/${type}?${query}`, {
+      if (!API_URL) throw new Error('VITE_API_URL is not configured.');
+      const res = await fetch(`${API_URL}/reports/export/${type}?${query}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) throw new Error('Export request failed');
@@ -130,46 +130,122 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
     }
   };
 
+  const downloadClientCsv = (filename: string, headers: string[], rows: Array<Array<string | number>>) => {
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filename}-${Date.now()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const handleExportActiveTab = () => {
+    if (['daily-calling', 'employee-performance', 'school-wise'].includes(activeTab) && isManager) {
+      void handleExport(activeTab);
+      return;
+    }
+    if (activeTab === 'daily-calling') {
+      downloadClientCsv(
+        'daily-calling',
+        ['Date', 'Employee', 'Total Calls', 'Unique Leads', 'Not Received', 'Not Interested', 'Interested'],
+        dailyData.map((d) => [
+          d.date,
+          d.employeeName,
+          d.totalCalls,
+          d.uniqueLeads ?? 0,
+          d.notReceived,
+          d.notInterested,
+          d.interested,
+        ]),
+      );
+    } else if (activeTab === 'employee-performance') {
+      downloadClientCsv(
+        'employee-performance',
+        ['Employee', 'Calls', 'Interested', 'Pending Follow-ups', 'Meetings', 'Applications'],
+        employeeData.map((e) => [
+          e.name,
+          e.totalCalls,
+          e.interestedLeads,
+          e.pendingFollowUps,
+          e.meetingsScheduled,
+          e.applicationsCreated,
+        ]),
+      );
+    } else if (activeTab === 'call-outcomes' && outcomeData) {
+      downloadClientCsv(
+        'call-outcomes',
+        ['Outcome', 'Count'],
+        [
+          ['Total Calls', outcomeData.totalCalls ?? 0],
+          ['Interested', outcomeData.interested ?? 0],
+          ['Not Interested', outcomeData.notInterested ?? 0],
+          ['Not Received', outcomeData.notReceived ?? 0],
+        ],
+      );
+    } else if (activeTab === 'follow-ups' && followUpData) {
+      downloadClientCsv(
+        'follow-ups-report',
+        ['Metric', 'Count'],
+        [
+          ['Total Follow-ups', followUpData.total ?? 0],
+          ['Pending', followUpData.pending ?? 0],
+          ['Completed', followUpData.completed ?? 0],
+          ['Cancelled', followUpData.cancelled ?? 0],
+          ['Overdue', followUpData.overdue ?? 0],
+        ],
+      );
+    } else if (activeTab === 'meetings-visits' && visitsData) {
+      downloadClientCsv(
+        'meetings-visits-report',
+        ['Type', 'Total', 'Scheduled', 'Completed'],
+        [
+          ['Meetings', visitsData.meetings?.total ?? 0, visitsData.meetings?.scheduled ?? 0, visitsData.meetings?.completed ?? 0],
+          ['Home Visits', visitsData.homeVisits?.total ?? 0, visitsData.homeVisits?.scheduled ?? 0, visitsData.homeVisits?.completed ?? 0],
+          ['College Visits', visitsData.collegeVisits?.total ?? 0, visitsData.collegeVisits?.scheduled ?? 0, visitsData.collegeVisits?.completed ?? 0],
+        ],
+      );
+    } else if (activeTab === 'applications' && appData) {
+      downloadClientCsv(
+        'applications-report',
+        ['Status / Metric', 'Count'],
+        Object.entries(appData.counts ?? appData ?? {}).map(([k, v]) => [k, Number(v ?? 0)]),
+      );
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-xl font-semibold text-slate-800">Reports & Analytics</h2>
+          <h2 className="text-xl font-bold text-slate-900">Reports &amp; Exports</h2>
           <p className="mt-0.5 text-sm text-slate-500">
             {isManager
               ? 'Organization-wide calling performance, school allocations, visits, and application metrics.'
               : 'Your individual calling, follow-up, and application activity reports.'}
           </p>
         </div>
-        {isManager && (
-          <div className="flex items-center gap-2">
-            {activeTab === 'daily-calling' && (
-              <button
-                onClick={() => handleExport('daily-calling')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-              >
-                Export Calls CSV
-              </button>
-            )}
-            {activeTab === 'employee-performance' && (
-              <button
-                onClick={() => handleExport('employee-performance')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-              >
-                Export Employee CSV
-              </button>
-            )}
-            {activeTab === 'school-wise' && (
-              <button
-                onClick={() => handleExport('school-wise')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-              >
-                Export School CSV
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportActiveTab}
+            className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+          >
+            Print / PDF
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar */}

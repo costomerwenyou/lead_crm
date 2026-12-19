@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Phase 13 & 13.1 — ApplicationsService unit & integrity tests
  * ALL TESTS USE MOCKED MODELS — no live MongoDB connection required.
  * Live MongoDB tests: NOT TESTED (require Atlas connection, run manually against dev DB).
@@ -14,7 +14,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Lead } from '../leads/schemas/lead.schema';
 import { SchoolAllocation } from '../schools/schemas/school-allocation.schema';
 import { Role, User } from '../users/schemas/user.schema';
-import { Application, ApplicationStatus } from './schemas/application.schema';
+import { Application, ApplicationStatus, FeeStatus, PaymentMethod } from './schemas/application.schema';
 import {
   SecondApplicationRequest,
   SecondRequestStatus,
@@ -386,5 +386,66 @@ describe('ApplicationsService', () => {
     const res = await service.findAll(admin);
     expect(res.total).toBe(1);
     expect(appModel.find).toHaveBeenCalledWith({});
+  });
+
+  // ── Fee & admission tracking ─────────────────────────────────────────────
+
+  it('employee cannot directly modify totalFee via update', async () => {
+    appModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: APP_ID, status: ApplicationStatus.DRAFT, employeeId: EMP }),
+    });
+    await expect(service.update(APP_ID, { totalFee: 50000 }, employee)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('admin can set totalFee and recompute feeStatus', async () => {
+    appModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: APP_ID,
+        status: ApplicationStatus.APPROVED,
+        paidAmount: 20000,
+        feeStatus: FeeStatus.UNPAID,
+      }),
+    });
+    appModel.findByIdAndUpdate.mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue({ totalFee: 50000, paidAmount: 20000, feeStatus: FeeStatus.PARTIAL }),
+    });
+    const res = await service.update(APP_ID, { totalFee: 50000 }, admin);
+    expect(appModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      APP_ID,
+      { $set: { totalFee: 50000, feeStatus: FeeStatus.PARTIAL } },
+      expect.any(Object),
+    );
+    expect(res).toMatchObject({ feeStatus: FeeStatus.PARTIAL });
+  });
+
+  it('recordPayment increments paidAmount and marks PAID when balance cleared', async () => {
+    appModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: APP_ID,
+        totalFee: 50000,
+        paidAmount: 20000,
+        feeStatus: FeeStatus.PARTIAL,
+      }),
+    });
+    appModel.findByIdAndUpdate.mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue({ paidAmount: 50000, feeStatus: FeeStatus.PAID }),
+    });
+    const res = await service.recordPayment(
+      APP_ID,
+      { amount: 30000, method: PaymentMethod.UPI, reference: 'UTR123' },
+      admin,
+    );
+    expect(appModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      APP_ID,
+      expect.objectContaining({
+        $set: { paidAmount: 50000, feeStatus: FeeStatus.PAID },
+      }),
+      expect.any(Object),
+    );
+    expect(res).toMatchObject({ paidAmount: 50000, feeStatus: FeeStatus.PAID });
   });
 });

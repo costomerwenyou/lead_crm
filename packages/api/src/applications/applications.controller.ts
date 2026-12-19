@@ -1,4 +1,4 @@
-﻿import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { User } from '../users/schemas/user.schema';
@@ -7,6 +7,7 @@ import { CreateApplicationDto } from './dto/create-application.dto';
 import { UpdateApplicationDto } from './dto/update-application.dto';
 import { CreateSecondRequestDto } from './dto/create-second-request.dto';
 import { ReviewSecondRequestDto } from './dto/review-second-request.dto';
+import { RecordPaymentDto } from './dto/record-payment.dto';
 import { ApplicationStatus } from './schemas/application.schema';
 import { SecondRequestStatus } from './schemas/second-application-request.schema';
 
@@ -58,6 +59,15 @@ export class ApplicationsController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateApplicationDto, @CurrentUser() user: User) {
     return this.service.update(id, dto, user);
+  }
+
+  @Post(':id/payments')
+  recordPayment(
+    @Param('id') id: string,
+    @Body() dto: RecordPaymentDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.service.recordPayment(id, dto, user);
   }
 
   // ── Second application requests ──────────────────────────────────────────

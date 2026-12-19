@@ -14,7 +14,8 @@ import { CreateApplicationDto } from './dto/create-application.dto';
 import { UpdateApplicationDto } from './dto/update-application.dto';
 import { CreateSecondRequestDto } from './dto/create-second-request.dto';
 import { ReviewSecondRequestDto } from './dto/review-second-request.dto';
-import { Application, ApplicationStatus } from './schemas/application.schema';
+import { RecordPaymentDto } from './dto/record-payment.dto';
+import { Application, ApplicationStatus, FeeStatus } from './schemas/application.schema';
 import {
   SecondApplicationRequest,
   SecondRequestStatus,
@@ -29,6 +30,13 @@ function uid(user: User): Types.ObjectId {
 // ponytail: timestamp ref; add sequence counter if collision is observed in prod
 function appRef(): string {
   return `APP-${Date.now()}`;
+}
+
+function computeFeeStatus(totalFee: number, paidAmount: number, current?: FeeStatus): FeeStatus {
+  if (current === FeeStatus.WAIVED) return FeeStatus.WAIVED;
+  if (totalFee > 0 && paidAmount >= totalFee) return FeeStatus.PAID;
+  if (paidAmount > 0) return totalFee <= 0 ? FeeStatus.PAID : FeeStatus.PARTIAL;
+  return FeeStatus.UNPAID;
 }
 
 @Injectable()
@@ -94,6 +102,10 @@ export class ApplicationsService {
         course: dto.course,
         institution: dto.institution,
         notes: dto.notes,
+        totalFee: dto.totalFee ?? 0,
+        paidAmount: 0,
+        feeStatus: FeeStatus.UNPAID,
+        academicYear: dto.academicYear,
         status: ApplicationStatus.DRAFT,
         isInitial: true,
         createdBy: uid(user),
@@ -210,27 +222,129 @@ export class ApplicationsService {
         throw new BadRequestException(`Cannot transition from ${app.status} to ${dto.status}`);
       }
       fields.status = dto.status;
+      if (dto.status === ApplicationStatus.APPROVED && !app.admissionDate && !dto.admissionDate) {
+        fields.admissionDate = new Date();
+      }
     }
     if (dto.notes !== undefined) fields.notes = dto.notes;
     if (dto.institution !== undefined) fields.institution = dto.institution;
+    if (dto.academicYear !== undefined) fields.academicYear = dto.academicYear;
+
+    if (
+      dto.totalFee !== undefined ||
+      dto.feeStatus !== undefined ||
+      dto.admissionNumber !== undefined ||
+      dto.admissionDate !== undefined
+    ) {
+      if (!isManager(user)) {
+        throw new ForbiddenException('Only managers can modify fee or admission fields');
+      }
+      if (dto.totalFee !== undefined) fields.totalFee = dto.totalFee;
+      if (dto.admissionNumber !== undefined) fields.admissionNumber = dto.admissionNumber;
+      if (dto.admissionDate !== undefined) fields.admissionDate = new Date(dto.admissionDate);
+
+      if (dto.feeStatus !== undefined) {
+        fields.feeStatus = dto.feeStatus;
+      } else if (dto.totalFee !== undefined) {
+        fields.feeStatus = computeFeeStatus(dto.totalFee, app.paidAmount ?? 0, app.feeStatus);
+      }
+    }
+
     return this.appModel
       .findByIdAndUpdate(id, { $set: fields }, { new: true, runValidators: true })
       .populate('employeeId', 'name email')
       .exec();
   }
 
+  async recordPayment(id: string, dto: RecordPaymentDto, user: User) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
+    const query: any = { _id: id };
+    if (!isManager(user)) query.employeeId = uid(user);
+    const app = await this.appModel.findOne(query).exec();
+    if (!app) throw new NotFoundException('Application not found');
+
+    const payment = {
+      amount: dto.amount,
+      paidAt: dto.paidAt ? new Date(dto.paidAt) : new Date(),
+      method: dto.method,
+      reference: dto.reference,
+      note: dto.note,
+      recordedBy: uid(user),
+    };
+
+    const nextPaid = (app.paidAmount ?? 0) + dto.amount;
+    const nextFeeStatus = computeFeeStatus(
+      app.totalFee ?? 0,
+      nextPaid,
+      app.feeStatus === FeeStatus.WAIVED ? FeeStatus.UNPAID : app.feeStatus,
+    );
+
+    return this.appModel
+      .findByIdAndUpdate(
+        id,
+        {
+          $push: { payments: payment },
+          $set: { paidAmount: nextPaid, feeStatus: nextFeeStatus },
+        },
+        { new: true, runValidators: true },
+      )
+      .populate({
+        path: 'leadId',
+        select: 'name phone schoolId',
+        populate: { path: 'schoolId', select: 'name code' },
+      })
+      .populate('employeeId', 'name email')
+      .exec();
+  }
+
   async summary(user: User) {
     const match = isManager(user) ? {} : { employeeId: uid(user) };
-    const statusCounts = await this.appModel
-      .aggregate([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }])
-      .exec();
+    const [statusCounts, feeAgg] = await Promise.all([
+      this.appModel
+        .aggregate([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }])
+        .exec(),
+      this.appModel
+        .aggregate([
+          { $match: match },
+          {
+            $group: {
+              _id: null,
+              totalFee: { $sum: { $ifNull: ['$totalFee', 0] } },
+              totalPaid: { $sum: { $ifNull: ['$paidAmount', 0] } },
+              paidCount: {
+                $sum: { $cond: [{ $eq: ['$feeStatus', FeeStatus.PAID] }, 1, 0] },
+              },
+              partialCount: {
+                $sum: { $cond: [{ $eq: ['$feeStatus', FeeStatus.PARTIAL] }, 1, 0] },
+              },
+              unpaidCount: {
+                $sum: {
+                  $cond: [{ $in: ['$feeStatus', [FeeStatus.UNPAID, null]] }, 1, 0],
+                },
+              },
+            },
+          },
+        ])
+        .exec(),
+    ]);
     const counts = Object.fromEntries(statusCounts.map((r: any) => [r._id, r.count]));
+    const feeRow = feeAgg?.[0] ?? {};
+    const totalFee = feeRow.totalFee ?? 0;
+    const totalPaid = feeRow.totalPaid ?? 0;
+    const feeTotals = {
+      totalFee,
+      totalPaid,
+      totalPending: Math.max(0, totalFee - totalPaid),
+      paidCount: feeRow.paidCount ?? 0,
+      partialCount: feeRow.partialCount ?? 0,
+      unpaidCount: feeRow.unpaidCount ?? 0,
+    };
     const pendingRequests = isManager(user)
       ? await this.requestModel.countDocuments({ status: SecondRequestStatus.PENDING }).exec()
       : await this.requestModel
           .countDocuments({ requestedBy: uid(user), status: SecondRequestStatus.PENDING })
           .exec();
-    return { counts, pendingRequests };
+    return { counts, pendingRequests, feeTotals };
   }
 
   // ── Second application requests ────────────────────────────────────────────

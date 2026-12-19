@@ -192,9 +192,9 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
   );
 
   return (
-    <div className="flex h-full gap-4">
+    <div className="flex h-full flex-col gap-4 lg:flex-row">
       {/* ── Main table ── */}
-      <div className="flex-1 space-y-4 overflow-auto">
+      <div className="min-w-0 flex-1 space-y-4 overflow-auto">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold text-slate-800">Schools</h2>
           {canManage && (
@@ -280,7 +280,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
         {loading ? (
           <div className="py-8 text-center text-slate-500">Loading schools…</div>
         ) : (
-          <div className="overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
+          <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
             <table className="min-w-full divide-y divide-slate-200">
               <thead className="bg-slate-50">
                 <tr>
@@ -368,7 +368,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
 
       {/* ── Allocation panel ── */}
       {selectedSchool && (
-        <div className="w-80 shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <div className="w-full shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:w-80">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-slate-800">{selectedSchool.name}</h3>
             <button

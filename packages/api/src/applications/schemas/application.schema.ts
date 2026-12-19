@@ -1,4 +1,4 @@
-﻿import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
 export enum ApplicationStatus {
@@ -8,6 +8,30 @@ export enum ApplicationStatus {
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
   WITHDRAWN = 'WITHDRAWN',
+}
+
+export enum FeeStatus {
+  UNPAID = 'UNPAID',
+  PARTIAL = 'PARTIAL',
+  PAID = 'PAID',
+  WAIVED = 'WAIVED',
+}
+
+export enum PaymentMethod {
+  CASH = 'CASH',
+  UPI = 'UPI',
+  CARD = 'CARD',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  CHEQUE = 'CHEQUE',
+}
+
+export interface FeePayment {
+  amount: number;
+  paidAt: Date;
+  method: PaymentMethod;
+  reference?: string;
+  note?: string;
+  recordedBy: Types.ObjectId;
 }
 
 @Schema({ timestamps: true })
@@ -44,6 +68,39 @@ export class Application extends Document {
 
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   createdBy!: Types.ObjectId;
+
+  @Prop({ default: 0, min: 0 })
+  totalFee!: number;
+
+  @Prop({ default: 0, min: 0 })
+  paidAmount!: number;
+
+  @Prop({ enum: Object.values(FeeStatus), default: FeeStatus.UNPAID })
+  feeStatus!: FeeStatus;
+
+  @Prop({ trim: true })
+  admissionNumber?: string;
+
+  @Prop({ type: Date })
+  admissionDate?: Date;
+
+  @Prop({ trim: true })
+  academicYear?: string;
+
+  @Prop({
+    type: [
+      {
+        amount: { type: Number, required: true, min: 1 },
+        paidAt: { type: Date, required: true },
+        method: { type: String, enum: Object.values(PaymentMethod), required: true },
+        reference: { type: String, trim: true },
+        note: { type: String, trim: true },
+        recordedBy: { type: Types.ObjectId, ref: 'User', required: true },
+      },
+    ],
+    default: [],
+  })
+  payments!: FeePayment[];
 }
 
 export const ApplicationSchema = SchemaFactory.createForClass(Application);

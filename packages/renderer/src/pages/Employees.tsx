@@ -91,8 +91,8 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
   if (error) return <div className="p-4 text-red-500">{error}</div>;
 
   return (
-    <div className="flex h-full gap-4">
-      <div className="flex-1 space-y-6 overflow-auto">
+    <div className="flex h-full flex-col gap-4 lg:flex-row">
+      <div className="min-w-0 flex-1 space-y-6 overflow-auto">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold text-slate-800">Employee Management</h2>
           <button
@@ -164,7 +164,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
           </div>
         )}
 
-        <div className="overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
+        <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50">
               <tr>
@@ -242,7 +242,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
 
       {/* Employee → Schools side panel */}
       {selectedEmp && (
-        <div className="w-72 shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <div className="w-full shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:w-72">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-slate-800">{selectedEmp.name}</h3>
             <button
