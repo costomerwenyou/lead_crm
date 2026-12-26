@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 type ApplicationStatus =
   | 'DRAFT'
@@ -80,13 +81,13 @@ const STATUS_COLUMNS: Array<{
   label: string;
   headerBg: string;
 }> = [
-  { key: 'DRAFT', label: 'Draft', headerBg: 'bg-slate-100 text-slate-800' },
-  { key: 'SUBMITTED', label: 'Submitted', headerBg: 'bg-blue-100 text-blue-900' },
-  { key: 'UNDER_REVIEW', label: 'Under Review', headerBg: 'bg-amber-100 text-amber-900' },
-  { key: 'APPROVED', label: 'Approved / Admitted', headerBg: 'bg-emerald-100 text-emerald-900' },
-  { key: 'REJECTED', label: 'Rejected', headerBg: 'bg-red-100 text-red-900' },
-  { key: 'WITHDRAWN', label: 'Withdrawn', headerBg: 'bg-zinc-200 text-zinc-700' },
-];
+    { key: 'DRAFT', label: 'Draft', headerBg: 'bg-slate-100 text-slate-800' },
+    { key: 'SUBMITTED', label: 'Submitted', headerBg: 'bg-blue-100 text-blue-900' },
+    { key: 'UNDER_REVIEW', label: 'Under Review', headerBg: 'bg-amber-100 text-amber-900' },
+    { key: 'APPROVED', label: 'Approved / Admitted', headerBg: 'bg-emerald-100 text-emerald-900' },
+    { key: 'REJECTED', label: 'Rejected', headerBg: 'bg-red-100 text-red-900' },
+    { key: 'WITHDRAWN', label: 'Withdrawn', headerBg: 'bg-zinc-200 text-zinc-700' },
+  ];
 
 const STATUS_COLORS: Record<ApplicationStatus, string> = {
   DRAFT: 'bg-slate-100 text-slate-700',
@@ -127,6 +128,7 @@ export default function Applications({
   onOpenProfile,
 }: ApplicationsProps): React.JSX.Element {
   const isManager = isManagerRole(role);
+  const { toast } = useFeedback();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialView);
   const [applications, setApplications] = useState<Application[]>([]);
@@ -291,9 +293,10 @@ export default function Applications({
         academicYear: '2026-27',
         notes: '',
       });
+      toast.success('Application created.');
       await refreshAll();
     } catch (err: any) {
-      alert(err.message || 'Failed to create application');
+      toast.error(err.message || 'Failed to create application');
     }
   };
 
@@ -312,9 +315,10 @@ export default function Applications({
         requestedInstitution: '',
         reason: '',
       });
+      toast.success('Second application request submitted.');
       await refreshAll();
     } catch (err: any) {
-      alert(err.message || 'Failed to submit second application request');
+      toast.error(err.message || 'Failed to submit second application request');
     }
   };
 
@@ -324,9 +328,10 @@ export default function Applications({
         method: 'PATCH',
         body: JSON.stringify({ status: newStatus }),
       });
+      toast.success(`Application moved to ${newStatus.replace('_', ' ')}.`);
       await refreshAll(selectedApp?._id === id ? id : undefined);
     } catch (err: any) {
-      alert(err.message || 'Status transition failed');
+      toast.error(err.message || 'Status transition failed');
     }
   };
 
@@ -345,9 +350,10 @@ export default function Applications({
           academicYear: feeEditForm.academicYear || undefined,
         }),
       });
+      toast.success('Fee & admission details saved.');
       await refreshAll(selectedApp._id);
     } catch (err: any) {
-      alert(err.message || 'Failed to save fee & admission details');
+      toast.error(err.message || 'Failed to save fee & admission details');
     } finally {
       setSavingAction(false);
     }
@@ -358,7 +364,7 @@ export default function Applications({
     if (!selectedApp) return;
     const amt = Number(paymentForm.amount);
     if (!amt || amt <= 0) {
-      alert('Enter a valid payment amount greater than 0.');
+      toast.error('Enter a valid payment amount greater than 0.');
       return;
     }
     setSavingAction(true);
@@ -372,9 +378,10 @@ export default function Applications({
           note: paymentForm.note || undefined,
         }),
       });
+      toast.success('Fee installment recorded.');
       await refreshAll(selectedApp._id);
     } catch (err: any) {
-      alert(err.message || 'Failed to record payment');
+      toast.error(err.message || 'Failed to record payment');
     } finally {
       setSavingAction(false);
     }
@@ -389,9 +396,10 @@ export default function Applications({
       });
       setSelectedRequest(null);
       setReviewNote('');
+      toast.success(approved ? 'Request approved and draft created.' : 'Request rejected.');
       await refreshAll();
     } catch (err: any) {
-      alert(err.message || 'Review failed');
+      toast.error(err.message || 'Review failed');
     }
   };
 
@@ -517,7 +525,7 @@ export default function Applications({
           [
             ['pipeline', 'Admission Pipeline'],
             ['applications', 'Applications List'],
-            ['fees', 'Fees & Admissions'],
+            // ['fees', 'Fees & Admissions'], // Fee Tracking tab commented out for future update
             ['requests', '2nd App Requests'],
           ] as const
         ).map(([key, label]) => (
@@ -525,11 +533,10 @@ export default function Applications({
             key={key}
             type="button"
             onClick={() => setActiveTab(key)}
-            className={`border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-              activeTab === key
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
+            className={`border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${activeTab === key
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
           >
             {label}
             {key === 'requests' && (summary?.pendingRequests ?? 0) > 0 && (
@@ -575,7 +582,7 @@ export default function Applications({
                   )}
                 </div>
 
-                <div className="flex-1 space-y-2.5 p-2.5">
+                <div className="max-h-[65dvh] flex-1 space-y-2.5 overflow-y-auto p-2.5">
                   {colApps.map((app) => {
                     const nextMoves = ALLOWED_TRANSITIONS[app.status].filter((t) =>
                       canTransitionTo(app.status, t),
@@ -612,9 +619,8 @@ export default function Applications({
                             )}
                           </div>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              FEE_COLORS[app.feeStatus ?? 'UNPAID']
-                            }`}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${FEE_COLORS[app.feeStatus ?? 'UNPAID']
+                              }`}
                           >
                             {app.feeStatus ?? 'UNPAID'}
                           </span>
@@ -646,13 +652,12 @@ export default function Applications({
                                 key={target}
                                 type="button"
                                 onClick={() => void handleStatusUpdate(app._id, target)}
-                                className={`rounded px-2 py-0.5 text-[10px] font-semibold text-white ${
-                                  target === 'APPROVED'
-                                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                                    : target === 'REJECTED' || target === 'WITHDRAWN'
-                                      ? 'bg-slate-600 hover:bg-slate-700'
-                                      : 'bg-blue-600 hover:bg-blue-700'
-                                }`}
+                                className={`rounded px-2 py-0.5 text-[10px] font-semibold text-white ${target === 'APPROVED'
+                                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                                  : target === 'REJECTED' || target === 'WITHDRAWN'
+                                    ? 'bg-slate-600 hover:bg-slate-700'
+                                    : 'bg-blue-600 hover:bg-blue-700'
+                                  }`}
                               >
                                 → {target.replace('_', ' ')}
                               </button>
@@ -732,9 +737,8 @@ export default function Applications({
                     </td>
                     <td className="px-4 py-3 text-xs">
                       <span
-                        className={`rounded px-2 py-0.5 font-medium ${
-                          app.isInitial ? 'bg-blue-50 text-blue-700' : 'bg-purple-50 text-purple-700'
-                        }`}
+                        className={`rounded px-2 py-0.5 font-medium ${app.isInitial ? 'bg-blue-50 text-blue-700' : 'bg-purple-50 text-purple-700'
+                          }`}
                       >
                         {app.isInitial ? 'Initial' : '2nd App'}
                       </span>
@@ -774,7 +778,7 @@ export default function Applications({
         </div>
       )}
 
-      {/* FEES & ADMISSIONS VIEW */}
+      {/* FEES & ADMISSIONS VIEW (commented out for future update)
       {activeTab === 'fees' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -873,6 +877,7 @@ export default function Applications({
           </div>
         </div>
       )}
+      */}
 
       {/* 2ND APPLICATION REQUESTS */}
       {activeTab === 'requests' && (
@@ -903,13 +908,12 @@ export default function Applications({
                     <td className="px-4 py-3 text-xs text-slate-600">{req.requestedBy?.name ?? '—'}</td>
                     <td className="px-4 py-3 text-xs">
                       <span
-                        className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                          req.status === 'PENDING'
-                            ? 'bg-purple-100 text-purple-800'
-                            : req.status === 'APPROVED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-800'
-                        }`}
+                        className={`rounded-full px-2.5 py-0.5 font-semibold ${req.status === 'PENDING'
+                          ? 'bg-purple-100 text-purple-800'
+                          : req.status === 'APPROVED'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-red-100 text-red-800'
+                          }`}
                       >
                         {req.status}
                       </span>
@@ -947,7 +951,7 @@ export default function Applications({
       {/* CREATE APPLICATION MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <h3 className="text-lg font-bold text-slate-900">Create Initial Application</h3>
             <form onSubmit={handleCreateInitial} className="mt-4 space-y-3">
               <div>
@@ -1039,7 +1043,7 @@ export default function Applications({
       {/* REQUEST 2ND APPLICATION MODAL */}
       {showRequestModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <h3 className="text-lg font-bold text-slate-900">Request Second Application</h3>
             <p className="mt-1 text-xs text-slate-500">Requires admin approval.</p>
             <form onSubmit={handleCreateRequest} className="mt-4 space-y-3">
@@ -1147,9 +1151,8 @@ export default function Applications({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-slate-500">Pipeline Stage:</span>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    STATUS_COLORS[selectedApp.status]
-                  }`}
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_COLORS[selectedApp.status]
+                    }`}
                 >
                   {selectedApp.status}
                 </span>
@@ -1162,13 +1165,12 @@ export default function Applications({
                       key={target}
                       type="button"
                       onClick={() => void handleStatusUpdate(selectedApp._id, target)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white ${
-                        target === 'APPROVED'
-                          ? 'bg-emerald-600 hover:bg-emerald-700'
-                          : target === 'REJECTED' || target === 'WITHDRAWN'
-                            ? 'bg-slate-700 hover:bg-slate-800'
-                            : 'bg-blue-600 hover:bg-blue-700'
-                      }`}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white ${target === 'APPROVED'
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : target === 'REJECTED' || target === 'WITHDRAWN'
+                          ? 'bg-slate-700 hover:bg-slate-800'
+                          : 'bg-blue-600 hover:bg-blue-700'
+                        }`}
                     >
                       Move to {target.replace('_', ' ')}
                     </button>
@@ -1374,7 +1376,7 @@ export default function Applications({
       {/* ADMIN REVIEW SECOND REQUEST MODAL */}
       {selectedRequest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <h3 className="text-lg font-bold text-slate-900">Review 2nd Application Request</h3>
             <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
               <p>

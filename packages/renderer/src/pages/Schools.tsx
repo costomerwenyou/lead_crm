@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 interface School {
   _id: string;
@@ -46,6 +47,7 @@ const EMPTY_FORM = {
 
 export default function Schools({ token, role }: SchoolsProps): React.JSX.Element {
   const canManage = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const { toast, confirmDialog } = useFeedback();
 
   const [schools, setSchools] = useState<School[]>([]);
   const [total, setTotal] = useState(0);
@@ -100,7 +102,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
       setAllocations(allocs);
       setAllEmp((emps.data ?? []).filter((e: Employee) => e.isActive));
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message ?? 'Failed to load allocations');
     } finally {
       setAllocLoading(false);
     }
@@ -120,9 +122,10 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
       setShowForm(false);
       setEditId(null);
       setFormData({ ...EMPTY_FORM });
+      toast.success(editId ? 'School updated.' : 'School created.');
       fetchSchools();
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message ?? 'Failed to save school');
     }
   };
 
@@ -144,16 +147,23 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
   };
 
   const toggleActive = async (s: School) => {
-    if (!confirm(`${s.isActive ? 'Deactivate' : 'Activate'} "${s.name}"?`)) return;
+    const ok = await confirmDialog({
+      title: `${s.isActive ? 'Deactivate' : 'Activate'} School`,
+      message: `${s.isActive ? 'Deactivate' : 'Activate'} "${s.name}"?`,
+      confirmLabel: s.isActive ? 'Deactivate' : 'Activate',
+      tone: s.isActive ? 'danger' : 'primary',
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/schools/${s._id}`, token, {
         method: 'PATCH',
         body: JSON.stringify({ isActive: !s.isActive }),
       });
+      toast.success(`School ${s.isActive ? 'deactivated' : 'activated'}.`);
       fetchSchools();
       if (selectedSchool?._id === s._id) setSelectedSchool({ ...s, isActive: !s.isActive });
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message ?? 'Failed to update school');
     }
   };
 
@@ -164,22 +174,30 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
         method: 'POST',
       });
       setSelectedEmpId('');
+      toast.success('Counsellor allocated to school.');
       openAllocPanel(selectedSchool);
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message ?? 'Failed to allocate');
     }
   };
 
   const handleRemoveAlloc = async (empId: string) => {
     if (!selectedSchool) return;
-    if (!confirm('Remove this allocation?')) return;
+    const ok = await confirmDialog({
+      title: 'Remove Allocation',
+      message: 'Remove this counsellor allocation from the school?',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/schools/${selectedSchool._id}/employees/${empId}`, token, {
         method: 'DELETE',
       });
+      toast.info('Allocation removed.');
       openAllocPanel(selectedSchool);
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message ?? 'Failed to remove allocation');
     }
   };
 
@@ -192,9 +210,9 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
   );
 
   return (
-    <div className="flex h-full flex-col gap-4 lg:flex-row">
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
       {/* ── Main table ── */}
-      <div className="min-w-0 flex-1 space-y-4 overflow-auto">
+      <div className="min-w-0 flex-1 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold text-slate-800">Schools</h2>
           {canManage && (
@@ -368,7 +386,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
 
       {/* ── Allocation panel ── */}
       {selectedSchool && (
-        <div className="w-full shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:w-80">
+        <div className="w-full shrink-0 space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7rem)] lg:w-80 lg:overflow-y-auto">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-slate-800">{selectedSchool.name}</h3>
             <button

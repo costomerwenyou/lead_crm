@@ -113,7 +113,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
 
   const PAGE_SIZE = 20;
 
-  const apiBase = API_URL ?? '';
+  const apiBase = API_URL || '/api';
 
   // ── Data fetching ────────────────────────────────────────────────────────────
 
@@ -121,7 +121,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
     async (q: string) => {
       try {
         const res = await fetch(
-          `${apiBase}/api/imports/schools/search?q=${encodeURIComponent(q)}&limit=20`,
+          `${apiBase}/imports/schools/search?q=${encodeURIComponent(q)}&limit=20`,
           {
             headers: { Authorization: `Bearer ${token}` },
           },
@@ -147,7 +147,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
 
   const fetchEmployees = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase}/api/employees?limit=200`, {
+      const res = await fetch(`${apiBase}/employees?limit=200`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -161,7 +161,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
 
   const fetchHistory = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase}/api/imports/history?limit=20`, {
+      const res = await fetch(`${apiBase}/imports/history?limit=20`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) setHistory((await res.json()) as { data: ImportRecord[]; total: number });
@@ -194,7 +194,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
         form.append('columnMapping', JSON.stringify(columnMapping));
       }
 
-      const res = await fetch(`${apiBase}/api/imports/preview`, {
+      const res = await fetch(`${apiBase}/imports/preview`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: form,
@@ -237,7 +237,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
         form.append('columnMapping', JSON.stringify(columnMapping));
       }
 
-      const res = await fetch(`${apiBase}/api/imports/preview`, {
+      const res = await fetch(`${apiBase}/imports/preview`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: form,
@@ -275,7 +275,7 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
         form.append('columnMapping', JSON.stringify(columnMapping));
       }
 
-      const res = await fetch(`${apiBase}/api/imports/confirm`, {
+      const res = await fetch(`${apiBase}/imports/confirm`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: form,
@@ -310,32 +310,59 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const downloadTemplate = async (fmt: 'xlsx' | 'csv') => {
-    const res = await fetch(`${apiBase}/api/imports/template/${fmt}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `leads-import-template.${fmt}`;
+    a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadTemplate = async (fmt: 'xlsx' | 'csv') => {
+    setError('');
+    try {
+      const res = await fetch(`${apiBase}/imports/template/${fmt}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        window.dispatchEvent(new Event('auth:unauthorized'));
+        return;
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(body.message ?? `Failed to download ${fmt.toUpperCase()} template.`);
+        return;
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `leads-import-template.${fmt}`);
+    } catch (err) {
+      setError((err as Error).message || `Failed to download ${fmt.toUpperCase()} template.`);
+    }
   };
 
   const downloadErrors = async (id: string) => {
-    const res = await fetch(`${apiBase}/api/imports/history/${id}/errors`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `import-errors-${id}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setError('');
+    try {
+      const res = await fetch(`${apiBase}/imports/history/${id}/errors`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        window.dispatchEvent(new Event('auth:unauthorized'));
+        return;
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(body.message ?? 'Failed to download error report.');
+        return;
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `import-errors-${id}.csv`);
+    } catch (err) {
+      setError((err as Error).message || 'Failed to download error report.');
+    }
   };
 
   if (!canUse) {
@@ -733,13 +760,13 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
             {(importResult.invalidRows > 0 ||
               importResult.duplicateRows > 0 ||
               importResult.failedRows > 0) && (
-              <button
-                onClick={() => void downloadErrors(importResult._id)}
-                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-              >
-                ⬇ Download Error Report
-              </button>
-            )}
+                <button
+                  onClick={() => void downloadErrors(importResult._id)}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  ⬇ Download Error Report
+                </button>
+              )}
             <button
               onClick={reset}
               className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
@@ -752,8 +779,8 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
 
       {/* ── History Modal ── */}
       {showHistory && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-16 overflow-y-auto">
-          <div className="relative bg-white rounded-lg shadow-xl w-full max-w-3xl mx-4 mb-16">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="relative max-h-[85dvh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <h2 className="text-lg font-semibold text-slate-800">Import History</h2>
               <button

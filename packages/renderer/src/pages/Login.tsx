@@ -40,7 +40,7 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
   };
 
   return (
-    <div className="flex h-screen items-center justify-center bg-slate-50">
+    <div className="flex min-h-[100dvh] items-center justify-center overflow-y-auto bg-slate-50 p-4">
       <div className="w-full max-w-md rounded-lg bg-white p-8 shadow-sm ring-1 ring-slate-200">
         <h1 className="mb-6 text-center text-2xl font-bold text-slate-800">School Admission CRM</h1>
         <h2 className="mb-4 text-center text-lg text-slate-600">Sign In</h2>

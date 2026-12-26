@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from './FeedbackProvider';
 
 interface Employee {
   _id: string;
@@ -9,6 +10,7 @@ interface Employee {
 }
 
 export default function DemoDataControls({ token }: { token: string }): React.JSX.Element {
+  const { confirmDialog } = useFeedback();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [employeeId, setEmployeeId] = useState('');
   const [message, setMessage] = useState('');
@@ -44,10 +46,13 @@ export default function DemoDataControls({ token }: { token: string }): React.JS
   };
 
   const clear = async () => {
-    if (
-      !confirm('Clear only the generated demo records? They will be deactivated for audit history.')
-    )
-      return;
+    const ok = await confirmDialog({
+      title: 'Clear Demo Data',
+      message: 'Clear only the generated demo records? They will be deactivated for audit history.',
+      confirmLabel: 'Clear Demo Data',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(true);
     setMessage('');
     try {

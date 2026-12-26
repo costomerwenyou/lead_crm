@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
+import { DirectCallButton, toTelHref } from './DirectCallButton';
+import { useFeedback } from './FeedbackProvider';
 import type { Page } from '../App';
 
 type CallOutcome = 'NOT_RECEIVED' | 'NOT_INTERESTED' | 'INTERESTED';
@@ -7,6 +9,7 @@ type CallOutcome = 'NOT_RECEIVED' | 'NOT_INTERESTED' | 'INTERESTED';
 interface StudentProfileDrawerProps {
   leadId: string | null;
   token: string;
+  role?: string;
   onClose: () => void;
   onNavigate?: (page: Page) => void;
   onUpdated?: () => void;
@@ -22,10 +25,14 @@ const formatINR = (amount: number) =>
 export default function StudentProfileDrawer({
   leadId,
   token,
+  role,
   onClose,
   onNavigate,
   onUpdated,
 }: StudentProfileDrawerProps): React.JSX.Element | null {
+  const isManager = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const { toast, confirmDialog } = useFeedback();
+
   const [loading, setLoading] = useState(false);
   const [lead, setLead] = useState<any>(null);
   const [calls, setCalls] = useState<any[]>([]);
@@ -36,6 +43,21 @@ export default function StudentProfileDrawer({
   const [applications, setApplications] = useState<any[]>([]);
   const [tab, setTab] = useState<'timeline' | 'calls' | 'follow-ups' | 'applications'>('timeline');
   const [copiedPhone, setCopiedPhone] = useState('');
+
+  // Inline Edit Lead form
+  const [editing, setEditing] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [editForm, setEditForm] = useState({
+    name: '',
+    phone: '',
+    phone2: '',
+    email: '',
+    classSection: '',
+    designation: '',
+    address: '',
+    referralName: '',
+  });
 
   // Inline Call form
   const [showCallForm, setShowCallForm] = useState(false);
@@ -77,6 +99,8 @@ export default function StudentProfileDrawer({
     if (leadId) {
       setTab('timeline');
       setShowCallForm(false);
+      setEditing(false);
+      setEditError('');
       void loadAll();
     }
   }, [leadId, loadAll]);
@@ -235,6 +259,77 @@ export default function StudentProfileDrawer({
     }
   };
 
+  const openEdit = () => {
+    if (!lead) return;
+    setEditForm({
+      name: lead.name ?? '',
+      phone: lead.phone ?? '',
+      phone2: lead.phone2 ?? '',
+      email: lead.email ?? '',
+      classSection: lead.classSection ?? '',
+      designation: lead.designation ?? '',
+      address: lead.address ?? '',
+      referralName: lead.referralName ?? '',
+    });
+    setEditError('');
+    setEditing(true);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead) return;
+    setEditSaving(true);
+    setEditError('');
+    try {
+      await apiFetch(`/leads/${lead._id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editForm.name.trim(),
+          phone: editForm.phone.trim() || undefined,
+          phone2: editForm.phone2.trim() || undefined,
+          email: editForm.email.trim() || undefined,
+          classSection: editForm.classSection.trim() || undefined,
+          designation: editForm.designation.trim() || undefined,
+          address: editForm.address.trim() || undefined,
+          referralName: editForm.referralName.trim() || undefined,
+        }),
+      });
+      setEditing(false);
+      toast.success('Contact details updated.');
+      await loadAll();
+      onUpdated?.();
+      window.dispatchEvent(new CustomEvent('lead:updated'));
+    } catch (err: any) {
+      setEditError(err.message ?? 'Failed to update contact');
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleToggleActive = async () => {
+    if (!lead) return;
+    const nextActive = !lead.isActive;
+    const ok = await confirmDialog({
+      title: `${lead.isActive ? 'Deactivate' : 'Activate'} Lead`,
+      message: `${lead.isActive ? 'Deactivate' : 'Activate'} "${lead.name}"?`,
+      confirmLabel: lead.isActive ? 'Deactivate' : 'Activate',
+      tone: lead.isActive ? 'danger' : 'primary',
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(`/leads/${lead._id}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      toast.success(`Lead ${nextActive ? 'activated' : 'deactivated'}.`);
+      await loadAll();
+      onUpdated?.();
+      window.dispatchEvent(new CustomEvent('lead:updated'));
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to update lead status');
+    }
+  };
+
   if (!leadId) return null;
 
   const schoolLabel =
@@ -257,9 +352,8 @@ export default function StudentProfileDrawer({
               </h2>
               {lead && (
                 <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    lead.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                  }`}
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${lead.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                    }`}
                 >
                   {lead.isActive ? 'Active' : 'Inactive'}
                 </span>
@@ -302,7 +396,10 @@ export default function StudentProfileDrawer({
                   <div className="mt-1 flex items-center gap-2">
                     {lead.phone ? (
                       <>
-                        <a href={`tel:${lead.phone}`} className="text-sm font-semibold text-blue-700 hover:underline">
+                        <a
+                          href={toTelHref(lead.phone) ?? `tel:${lead.phone}`}
+                          className="text-sm font-semibold text-blue-700 hover:underline"
+                        >
                           {lead.phone}
                         </a>
                         <button
@@ -318,7 +415,16 @@ export default function StudentProfileDrawer({
                     )}
                   </div>
                   {lead.phone2 && (
-                    <p className="mt-0.5 text-xs text-slate-500">Alt: {lead.phone2}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Alt:{' '}
+                      {toTelHref(lead.phone2) ? (
+                        <a href={toTelHref(lead.phone2)!} className="font-medium text-blue-700 hover:underline">
+                          {lead.phone2}
+                        </a>
+                      ) : (
+                        lead.phone2
+                      )}
+                    </p>
                   )}
                 </div>
 
@@ -364,6 +470,7 @@ export default function StudentProfileDrawer({
 
               {/* Quick Actions */}
               <div className="flex flex-wrap gap-2">
+                <DirectCallButton phone={lead.phone} label="Call Now" size="sm" />
                 <button
                   type="button"
                   onClick={() => {
@@ -386,6 +493,7 @@ export default function StudentProfileDrawer({
                     >
                       Admission Pipeline
                     </button>
+                    {/* Fee Tracking quick action commented out for future update
                     <button
                       type="button"
                       onClick={() => {
@@ -396,9 +504,138 @@ export default function StudentProfileDrawer({
                     >
                       Fees &amp; Admissions
                     </button>
+                    */}
+                  </>
+                )}
+                {isManager && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => (editing ? setEditing(false) : openEdit())}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      {editing ? 'Close Edit' : 'Edit'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleActive()}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                        lead.isActive
+                          ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {lead.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
                   </>
                 )}
               </div>
+
+              {/* Inline Edit Lead Form */}
+              {editing && isManager && (
+                <form
+                  onSubmit={handleSaveEdit}
+                  className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Edit Student Details
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {editError && <p className="text-xs text-red-600">{editError}</p>}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Name *</label>
+                      <input
+                        required
+                        value={editForm.name}
+                        onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Primary Phone</label>
+                      <input
+                        value={editForm.phone}
+                        onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Alt Phone</label>
+                      <input
+                        value={editForm.phone2}
+                        onChange={(e) => setEditForm({ ...editForm, phone2: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Email</label>
+                      <input
+                        type="email"
+                        value={editForm.email}
+                        onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Class &amp; Section</label>
+                      <input
+                        value={editForm.classSection}
+                        onChange={(e) => setEditForm({ ...editForm, classSection: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Designation / Type</label>
+                      <input
+                        value={editForm.designation}
+                        onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Referral Name</label>
+                      <input
+                        value={editForm.referralName}
+                        onChange={(e) => setEditForm({ ...editForm, referralName: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Address</label>
+                      <input
+                        value={editForm.address}
+                        onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={editSaving}
+                      className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {editSaving ? 'Saving…' : 'Save Changes'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Tabs */}
               <div className="flex gap-1 border-b border-slate-200">
@@ -414,11 +651,10 @@ export default function StudentProfileDrawer({
                     key={key}
                     type="button"
                     onClick={() => setTab(key)}
-                    className={`border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
-                      tab === key
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
-                    }`}
+                    className={`border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${tab === key
+                      ? 'border-blue-600 text-blue-600'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
                   >
                     {label}
                   </button>

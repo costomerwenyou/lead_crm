@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'path';
 
 const DEV_URL = 'http://localhost:5173';
@@ -22,6 +22,21 @@ function createWindow(): void {
   });
 
   win.once('ready-to-show', () => win.show());
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (/^tel:[+\d]+$/i.test(url)) {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
+  });
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^tel:[+\d]+$/i.test(url)) {
+      void shell.openExternal(url);
+      return { action: 'deny' };
+    }
+    return { action: 'allow' };
+  });
 
   if (isDev) {
     win.loadURL(DEV_URL);

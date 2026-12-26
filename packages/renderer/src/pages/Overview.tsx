@@ -3,6 +3,8 @@ import { apiFetch } from '../api';
 import type { Page } from '../App';
 import DemoDataControls from '../components/DemoDataControls';
 import { CallTrendChart, DonutChart, FunnelBars } from '../components/Charts';
+import { DirectCallButton, toTelHref } from '../components/DirectCallButton';
+import { useFeedback } from '../components/FeedbackProvider';
 
 interface OverviewProps {
   token: string;
@@ -107,6 +109,7 @@ export default function Overview({
   onOpenProfile,
 }: OverviewProps): React.JSX.Element {
   const isManager = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const { toast } = useFeedback();
 
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
   const [selectedEmpId, setSelectedEmpId] = useState<string>('');
@@ -182,10 +185,11 @@ export default function Overview({
         method: 'PATCH',
         body: JSON.stringify({ status: 'COMPLETED' }),
       });
+      toast.success('Follow-up marked completed.');
       void fetchFollowUps();
       void fetchStats();
     } catch (e: any) {
-      alert(e.message ?? 'Failed to update follow-up');
+      toast.error(e.message ?? 'Failed to update follow-up');
     }
   };
 
@@ -229,10 +233,69 @@ export default function Overview({
       ? Math.round((feeTotals.totalPaid / feeTotals.totalFee) * 100)
       : 0;
 
+  const pipelineRows = [
+    { label: 'Leads', value: totalLeads, barClass: 'bg-blue-600 text-white' },
+    { label: 'Called', value: stats?.totalCalls ?? 0, barClass: 'bg-blue-500 text-white' },
+    { label: 'Interested', value: stats?.interested ?? 0, barClass: 'bg-blue-400 text-white' },
+    { label: 'Approved', value: approvedApps, barClass: 'bg-blue-200 text-blue-950' },
+  ];
+  const pipelineMax = Math.max(1, ...pipelineRows.map((r) => r.value));
+  const periodLabel = period === 'today' ? 'Today' : period === 'week' ? 'This week' : 'This month';
+
   return (
-    <div className="space-y-6">
-      {/* Header & Period Controls */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5 sm:space-y-6">
+      {/* Mobile Period + Compact Pipeline */}
+      <div className="space-y-4 md:hidden">
+        {/* Full-width Mobile Segmented Period Switch */}
+        <div className="grid grid-cols-3 rounded-xl bg-slate-100 p-1">
+          {(['today', 'week', 'month'] as const).map((p) => {
+            const labels = { today: 'Today', week: 'Week', month: 'Month' };
+            const isActive = period === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPeriod(p)}
+                className={`rounded-lg py-2 text-xs font-semibold transition-all ${isActive ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600'
+                  }`}
+              >
+                {labels[p]}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact Mobile Pipeline Card */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Your pipeline</h3>
+            <span className="text-xs font-medium text-slate-500">{periodLabel}</span>
+          </div>
+          <div className="space-y-2.5">
+            {pipelineRows.map((row) => {
+              const pct = row.value > 0 ? Math.max(18, Math.round((row.value / pipelineMax) * 100)) : 12;
+              return (
+                <div key={row.label} className="flex items-center gap-3">
+                  <span className="w-20 flex-shrink-0 text-xs font-medium text-slate-600">
+                    {row.label}
+                  </span>
+                  <div className="h-7 flex-1 overflow-hidden rounded-full bg-blue-50/70">
+                    <div
+                      className={`flex h-full items-center rounded-full px-3 text-xs font-bold transition-all duration-300 ${row.barClass}`}
+                      style={{ width: `${pct}%` }}
+                    >
+                      {row.value}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Desktop/Tablet Header & Period Controls */}
+      <div className="hidden flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:flex">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900">
             {isManager ? 'Executive Admissions Dashboard' : 'My Admissions Workspace'}
@@ -265,11 +328,10 @@ export default function Overview({
                   key={p}
                   type="button"
                   onClick={() => setPeriod(p)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   {labels[p]}
                 </button>
@@ -280,66 +342,66 @@ export default function Overview({
       </div>
 
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
               Active Leads
             </p>
-            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-              {stats?.byPeriod.today ?? 0} calls today
+            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 sm:text-[11px]">
+              {stats?.byPeriod.today ?? 0} today
             </span>
           </div>
-          <p className="mt-2 text-3xl font-bold text-slate-900">{totalLeads}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {stats?.byPeriod.month ?? 0} calls logged this month
+          <p className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">{totalLeads}</p>
+          <p className="mt-1 text-[11px] text-slate-500 sm:text-xs">
+            {stats?.byPeriod.month ?? 0} calls this month
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Interest Rate ({period})
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
+              Interest Rate
             </p>
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 sm:text-[11px]">
               {stats?.interested ?? 0} interested
             </span>
           </div>
-          <p className="mt-2 text-3xl font-bold text-slate-900">{interestedRate}%</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Out of {stats?.totalCalls ?? 0} calls in selected period
+          <p className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">{interestedRate}%</p>
+          <p className="mt-1 text-[11px] text-slate-500 sm:text-xs">
+            Of {stats?.totalCalls ?? 0} calls ({period})
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Pipeline &amp; Admissions
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
+              Pipeline
             </p>
-            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 sm:text-[11px]">
               {approvedApps} approved
             </span>
           </div>
-          <p className="mt-2 text-3xl font-bold text-slate-900">{totalApps}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {applicationSummary?.pendingRequests ?? 0} pending 2nd-app request(s)
+          <p className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">{totalApps}</p>
+          <p className="mt-1 text-[11px] text-slate-500 sm:text-xs">
+            {applicationSummary?.pendingRequests ?? 0} pending 2nd app
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
               Fee Collected
             </p>
-            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-              {collectionPct}% collected
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 sm:text-[11px]">
+              {collectionPct}%
             </span>
           </div>
-          <p className="mt-2 text-3xl font-bold text-slate-900">
+          <p className="mt-2 truncate text-2xl font-bold text-slate-900 sm:text-3xl">
             {formatINR(feeTotals?.totalPaid ?? 0)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Pending: {formatINR(feeTotals?.totalPending ?? 0)}
+          <p className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">
+            Due: {formatINR(feeTotals?.totalPending ?? 0)}
           </p>
         </div>
       </div>
@@ -437,6 +499,7 @@ export default function Overview({
               <h3 className="text-sm font-semibold text-slate-900">Field Activity &amp; Pipeline Snapshot</h3>
               <p className="text-xs text-slate-500">Scheduled engagements and application stages</p>
             </div>
+            {/* Fee Tracking link commented out for future update
             {onNavigate && (
               <button
                 type="button"
@@ -446,6 +509,7 @@ export default function Overview({
                 Fee tracking →
               </button>
             )}
+            */}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -649,7 +713,18 @@ export default function Overview({
                   )}
                 </p>
                 <p className="text-xs text-slate-500">
-                  Phone: {fu.leadId?.phone ?? '—'} · Scheduled:{' '}
+                  Phone:{' '}
+                  {toTelHref(fu.leadId?.phone) ? (
+                    <a
+                      href={toTelHref(fu.leadId?.phone)!}
+                      className="font-semibold text-blue-700 hover:underline"
+                    >
+                      {fu.leadId?.phone}
+                    </a>
+                  ) : (
+                    fu.leadId?.phone ?? '—'
+                  )}{' '}
+                  · Scheduled:{' '}
                   <span className="font-semibold text-slate-700">
                     {new Date(fu.scheduledAt).toLocaleString([], {
                       dateStyle: 'medium',
@@ -660,7 +735,8 @@ export default function Overview({
                 {fu.note && <p className="mt-1 text-xs text-slate-600">Note: {fu.note}</p>}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <DirectCallButton phone={fu.leadId?.phone} />
                 {fu.leadId?._id && onOpenProfile && (
                   <button
                     type="button"

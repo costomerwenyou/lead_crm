@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 type Status = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 interface School {
@@ -70,6 +71,7 @@ const schoolNameOf = (lead?: Lead) =>
 
 export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.Element {
   const manager = isManager(role);
+  const { toast, confirmDialog } = useFeedback();
   const [visits, setVisits] = useState<HomeVisit[]>([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -194,7 +196,14 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
     });
   };
   const saveChanges = async (changes: Record<string, unknown>, confirmText?: string) => {
-    if (!selected || (confirmText && !confirm(confirmText))) return;
+    if (!selected) return;
+    if (confirmText) {
+      const ok = await confirmDialog({
+        title: 'Confirm Home Visit Update',
+        message: confirmText,
+      });
+      if (!ok) return;
+    }
     setFormError('');
     try {
       await apiFetch(`/home-visits/${selected._id}`, token, {
@@ -202,6 +211,7 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
         body: JSON.stringify(changes),
       });
       setSelected(null);
+      toast.success('Home visit updated.');
       await Promise.all([fetchVisits(), fetchSummary()]);
     } catch (e: any) {
       setFormError(e.message ?? 'Could not update home visit');
@@ -441,13 +451,13 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
 
       {showForm && (
         <div
-          className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={schedule}
-            className="w-full max-w-xl space-y-4 rounded-xl bg-white p-6 shadow-xl"
+            className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
           >
             <div className="flex justify-between">
               <h3 className="text-lg font-semibold">Schedule home visit</h3>
@@ -542,7 +552,7 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
 
       {selected && (
         <div
-          className="fixed inset-0 z-30 flex justify-end bg-slate-900/40"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
           role="dialog"
           aria-modal="true"
         >

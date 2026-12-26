@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 type Status = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 type Lead = {
@@ -42,6 +43,7 @@ const toLocalInput = (value: string) => {
 
 export default function CollegeVisits({ token, role }: Props): React.JSX.Element {
   const manager = managerRole(role);
+  const { toast, confirmDialog } = useFeedback();
   const [visits, setVisits] = useState<Visit[]>([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -162,7 +164,14 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
     });
   };
   const save = async (body: Record<string, unknown>, ask?: string) => {
-    if (!selected || (ask && !confirm(ask))) return;
+    if (!selected) return;
+    if (ask) {
+      const ok = await confirmDialog({
+        title: 'Confirm College Visit Update',
+        message: ask,
+      });
+      if (!ok) return;
+    }
     setFormError('');
     try {
       await apiFetch(`/college-visits/${selected._id}`, token, {
@@ -170,6 +179,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
         body: JSON.stringify(body),
       });
       setSelected(null);
+      toast.success('College visit updated.');
       await Promise.all([refresh(), refreshSummary()]);
     } catch (e: any) {
       setFormError(e.message ?? 'Could not update visit');

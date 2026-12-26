@@ -1,13 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { API_URL, apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 export default function Settings({
   token,
   role,
+  onLogout,
 }: {
   token: string;
   role: string;
+  onLogout: () => void;
 }): React.JSX.Element {
+  const { confirmDialog } = useFeedback();
   const [me, setMe] = useState<{ name?: string; email?: string; role?: string } | null>(null);
   const [health, setHealth] = useState<{ status?: string; database?: string } | null>(null);
   const [notifStatus, setNotifStatus] = useState<string>(
@@ -23,6 +27,16 @@ export default function Settings({
     if (typeof Notification === 'undefined') return;
     const perm = await Notification.requestPermission();
     setNotifStatus(perm);
+  };
+
+  const handleLogoutClick = async () => {
+    const ok = await confirmDialog({
+      title: 'Log out',
+      message: 'Are you sure you want to log out of your account?',
+      confirmLabel: 'Log out',
+      tone: 'danger',
+    });
+    if (ok) onLogout();
   };
 
   return (
@@ -65,13 +79,32 @@ export default function Settings({
         <h2 className="text-base font-bold text-slate-900">Connection Status</h2>
         <div className="mt-2 space-y-1 text-sm text-slate-600">
           <p>
-            API Endpoint: <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{API_URL || 'Not configured'}</code>
+            API Endpoint:{' '}
+            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
+              {API_URL || 'Not configured'}
+            </code>
           </p>
           <p>
             API Health: <strong className="text-emerald-700">{health?.status ?? 'Checking…'}</strong> ·
             Database: <strong className="text-emerald-700">{health?.database ?? '—'}</strong>
           </p>
         </div>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Session</h2>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Sign out of this device and return to the login screen.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleLogoutClick()}
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700"
+        >
+          Log out
+        </button>
       </div>
     </div>
   );

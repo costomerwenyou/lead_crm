@@ -6,6 +6,7 @@ interface NavItem {
   label: string;
   icon: React.ReactNode;
   badge?: number;
+  managerOnly?: boolean;
 }
 
 interface NavGroup {
@@ -97,6 +98,7 @@ const buildGroups = (pendingFollowUps: number, pendingRequests: number): NavGrou
           <Icon d="M3.75 9.776c.112-.017.227-.026.344-.026h15.812c.117 0 .232.009.344.026m-16.5 0a2.25 2.25 0 00-1.883 2.542l.857 6a2.25 2.25 0 002.227 1.932H19.05a2.25 2.25 0 002.227-1.932l.857-6a2.25 2.25 0 00-1.883-2.542m-16.5 0V6A2.25 2.25 0 016 3.75h3.879a1.5 1.5 0 011.06.44l2.122 2.12a1.5 1.5 0 001.06.44H18A2.25 2.25 0 0120.25 9v.776" />
         ),
       },
+      /* Fee Tracking section commented out so it can be updated later
       {
         id: 'fees',
         label: 'Fee Tracking',
@@ -104,6 +106,7 @@ const buildGroups = (pendingFollowUps: number, pendingRequests: number): NavGrou
           <Icon d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
         ),
       },
+      */
     ],
   },
   {
@@ -120,6 +123,7 @@ const buildGroups = (pendingFollowUps: number, pendingRequests: number): NavGrou
       {
         id: 'bulk-import',
         label: 'Bulk Import',
+        managerOnly: true,
         icon: (
           <Icon d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
         ),
@@ -127,6 +131,7 @@ const buildGroups = (pendingFollowUps: number, pendingRequests: number): NavGrou
       {
         id: 'employees',
         label: 'Employees',
+        managerOnly: true,
         icon: (
           <Icon d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0z" />
         ),
@@ -151,6 +156,7 @@ const buildGroups = (pendingFollowUps: number, pendingRequests: number): NavGrou
 
 interface SidebarProps {
   activePage: Page;
+  role: string;
   onNavigate: (page: Page) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -162,6 +168,7 @@ interface SidebarProps {
 
 export default function Sidebar({
   activePage,
+  role,
   onNavigate,
   collapsed,
   onToggleCollapse,
@@ -170,7 +177,13 @@ export default function Sidebar({
   pendingFollowUps = 0,
   pendingRequests = 0,
 }: SidebarProps): React.JSX.Element {
-  const groups = buildGroups(pendingFollowUps, pendingRequests);
+  const isManager = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const groups = buildGroups(pendingFollowUps, pendingRequests)
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((item) => !item.managerOnly || isManager),
+    }))
+    .filter((g) => g.items.length > 0);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     workspace: true,
@@ -202,9 +215,8 @@ export default function Sidebar({
       <div className="flex h-full flex-col bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-200">
         {/* Brand + Collapse button */}
         <div
-          className={`flex h-16 flex-shrink-0 items-center border-b border-slate-800/80 ${
-            isRail ? 'justify-center px-2' : 'justify-between px-4'
-          }`}
+          className={`flex h-16 flex-shrink-0 items-center border-b border-slate-800/80 ${isRail ? 'justify-center px-2' : 'justify-between px-4'
+            }`}
         >
           <button
             type="button"
@@ -260,9 +272,8 @@ export default function Sidebar({
                   >
                     <span>{group.label}</span>
                     <svg
-                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                        isOpen ? 'rotate-0' : '-rotate-90'
-                      }`}
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${isOpen ? 'rotate-0' : '-rotate-90'
+                        }`}
                       fill="none"
                       viewBox="0 0 24 24"
                       strokeWidth={2}
@@ -285,23 +296,20 @@ export default function Sidebar({
                             type="button"
                             onClick={() => handleSelect(item.id)}
                             title={isRail ? item.label : undefined}
-                            className={`group relative flex w-full items-center rounded-xl text-sm font-medium transition-all ${
-                              isRail ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'
-                            } ${
-                              isActive
+                            className={`group relative flex w-full items-center rounded-xl text-sm font-medium transition-all ${isRail ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'
+                              } ${isActive
                                 ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-950/60'
                                 : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'
-                            }`}
+                              }`}
                           >
                             {item.icon}
                             {!isRail && <span className="flex-1 truncate text-left">{item.label}</span>}
                             {!isRail && item.badge !== undefined && (
                               <span
-                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  isActive
-                                    ? 'bg-white/20 text-white'
-                                    : 'bg-amber-500/20 text-amber-300'
-                                }`}
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-amber-500/20 text-amber-300'
+                                  }`}
                               >
                                 {item.badge}
                               </span>
@@ -342,9 +350,8 @@ export default function Sidebar({
     <>
       {/* Desktop rail / sidebar */}
       <aside
-        className={`hidden flex-shrink-0 transition-all duration-200 lg:block ${
-          collapsed ? 'w-[72px]' : 'w-64'
-        }`}
+        className={`hidden flex-shrink-0 transition-all duration-200 lg:block ${collapsed ? 'w-[72px]' : 'w-64'
+          }`}
       >
         {content(false)}
       </aside>

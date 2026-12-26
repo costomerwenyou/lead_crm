@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
+import { DirectCallButton, toTelHref } from '../components/DirectCallButton';
 
 interface Employee {
   _id: string;
@@ -75,6 +77,7 @@ export default function FollowUps({
   onOpenProfile,
 }: FollowUpsProps): React.JSX.Element {
   const isManager = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const { toast, confirmDialog } = useFeedback();
 
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [total, setTotal] = useState(0);
@@ -199,22 +202,30 @@ export default function FollowUps({
         method: 'PATCH',
         body: JSON.stringify({ status: 'COMPLETED' }),
       });
+      toast.success('Follow-up marked completed.');
       void fetchFollowUps();
     } catch (e: any) {
-      alert(e.message ?? 'Failed to update follow-up');
+      toast.error(e.message ?? 'Failed to update follow-up');
     }
   };
 
   const handleCancel = async (id: string) => {
-    if (!confirm('Cancel this follow-up?')) return;
+    const ok = await confirmDialog({
+      title: 'Cancel Follow-up',
+      message: 'Cancel this follow-up?',
+      confirmLabel: 'Cancel Follow-up',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/follow-ups/${id}`, token, {
         method: 'PATCH',
         body: JSON.stringify({ status: 'CANCELLED' }),
       });
+      toast.info('Follow-up cancelled.');
       void fetchFollowUps();
     } catch (e: any) {
-      alert(e.message ?? 'Failed to cancel follow-up');
+      toast.error(e.message ?? 'Failed to cancel follow-up');
     }
   };
 
@@ -271,18 +282,16 @@ export default function FollowUps({
           <button
             type="button"
             onClick={() => setViewMode('calendar')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              viewMode === 'calendar' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${viewMode === 'calendar' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             Calendar View
           </button>
           <button
             type="button"
             onClick={() => setViewMode('list')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              viewMode === 'list' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${viewMode === 'list' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             List View
           </button>
@@ -294,11 +303,10 @@ export default function FollowUps({
         <button
           type="button"
           onClick={() => setDueFilter(dueFilter === 'OVERDUE' ? 'ALL' : 'OVERDUE')}
-          className={`rounded-xl border p-3.5 text-left transition ${
-            dueFilter === 'OVERDUE'
-              ? 'border-red-400 bg-red-50 ring-2 ring-red-200'
-              : 'border-red-100 bg-red-50/70 hover:border-red-300'
-          }`}
+          className={`rounded-xl border p-3.5 text-left transition ${dueFilter === 'OVERDUE'
+            ? 'border-red-400 bg-red-50 ring-2 ring-red-200'
+            : 'border-red-100 bg-red-50/70 hover:border-red-300'
+            }`}
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-red-600">Overdue</p>
           <p className="mt-1 text-2xl font-bold text-red-900">{reminderStats.overdueCount}</p>
@@ -307,11 +315,10 @@ export default function FollowUps({
         <button
           type="button"
           onClick={() => setDueFilter(dueFilter === 'TODAY' ? 'ALL' : 'TODAY')}
-          className={`rounded-xl border p-3.5 text-left transition ${
-            dueFilter === 'TODAY'
-              ? 'border-amber-400 bg-amber-50 ring-2 ring-amber-200'
-              : 'border-amber-100 bg-amber-50/70 hover:border-amber-300'
-          }`}
+          className={`rounded-xl border p-3.5 text-left transition ${dueFilter === 'TODAY'
+            ? 'border-amber-400 bg-amber-50 ring-2 ring-amber-200'
+            : 'border-amber-100 bg-amber-50/70 hover:border-amber-300'
+            }`}
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">Due Today</p>
           <p className="mt-1 text-2xl font-bold text-amber-900">{reminderStats.todayCount}</p>
@@ -320,11 +327,10 @@ export default function FollowUps({
         <button
           type="button"
           onClick={() => setDueFilter(dueFilter === 'UPCOMING' ? 'ALL' : 'UPCOMING')}
-          className={`rounded-xl border p-3.5 text-left transition ${
-            dueFilter === 'UPCOMING'
-              ? 'border-blue-400 bg-blue-50 ring-2 ring-blue-200'
-              : 'border-blue-100 bg-blue-50/70 hover:border-blue-300'
-          }`}
+          className={`rounded-xl border p-3.5 text-left transition ${dueFilter === 'UPCOMING'
+            ? 'border-blue-400 bg-blue-50 ring-2 ring-blue-200'
+            : 'border-blue-100 bg-blue-50/70 hover:border-blue-300'
+            }`}
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Upcoming</p>
           <p className="mt-1 text-2xl font-bold text-blue-900">{reminderStats.upcomingCount}</p>
@@ -503,19 +509,17 @@ export default function FollowUps({
                     key={cell.key}
                     type="button"
                     onClick={() => setSelectedDay(cell.key)}
-                    className={`flex h-20 flex-col items-start rounded-xl border p-1.5 text-left transition sm:h-24 sm:p-2 ${
-                      isSelected
-                        ? 'border-blue-600 bg-blue-50/50 ring-2 ring-blue-100'
-                        : isToday
-                          ? 'border-amber-300 bg-amber-50/40'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                    className={`flex h-20 flex-col items-start rounded-xl border p-1.5 text-left transition sm:h-24 sm:p-2 ${isSelected
+                      ? 'border-blue-600 bg-blue-50/50 ring-2 ring-blue-100'
+                      : isToday
+                        ? 'border-amber-300 bg-amber-50/40'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
                   >
                     <div className="flex w-full items-center justify-between">
                       <span
-                        className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
-                          isToday ? 'bg-blue-600 text-white' : 'text-slate-700'
-                        }`}
+                        className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${isToday ? 'bg-blue-600 text-white' : 'text-slate-700'
+                          }`}
                       >
                         {cell.day}
                       </span>
@@ -532,13 +536,12 @@ export default function FollowUps({
                         return (
                           <div
                             key={ev._id}
-                            className={`truncate rounded px-1 py-0.5 text-[10px] font-medium ${
-                              ev.status === 'COMPLETED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : isOverdue
-                                  ? 'bg-red-100 text-red-800'
-                                  : 'bg-amber-100 text-amber-800'
-                            }`}
+                            className={`truncate rounded px-1 py-0.5 text-[10px] font-medium ${ev.status === 'COMPLETED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : isOverdue
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-amber-100 text-amber-800'
+                              }`}
                           >
                             {ev.leadId?.name ?? 'Lead'}
                           </div>
@@ -577,9 +580,8 @@ export default function FollowUps({
                   return (
                     <div
                       key={item._id}
-                      className={`rounded-xl border p-3 ${
-                        isOverdue ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-slate-50/50'
-                      }`}
+                      className={`rounded-xl border p-3 ${isOverdue ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-slate-50/50'
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -615,6 +617,7 @@ export default function FollowUps({
 
                       {item.status === 'PENDING' && (
                         <div className="mt-3 flex flex-wrap gap-2">
+                          <DirectCallButton phone={item.leadId?.phone} />
                           <button
                             type="button"
                             onClick={() => void handleComplete(item._id)}
@@ -680,7 +683,8 @@ export default function FollowUps({
                 </p>
                 {item.note && <p className="mt-1 text-xs text-slate-600">{item.note}</p>}
                 {item.status === 'PENDING' && (
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <DirectCallButton phone={item.leadId?.phone} />
                     <button
                       type="button"
                       onClick={() => void handleComplete(item._id)}
@@ -753,7 +757,16 @@ export default function FollowUps({
                         <td className="px-4 py-3 text-xs text-slate-600">{sourceLabel(item)}</td>
                         <td className="px-4 py-3 text-sm text-slate-500">{school?.name ?? '—'}</td>
                         <td className="px-4 py-3 text-sm text-slate-500">
-                          {lead?.phone && <div>{lead.phone}</div>}
+                          {toTelHref(lead?.phone) ? (
+                            <a
+                              href={toTelHref(lead?.phone)!}
+                              className="font-medium text-blue-700 hover:underline"
+                            >
+                              {lead?.phone}
+                            </a>
+                          ) : (
+                            lead?.phone && <div>{lead.phone}</div>
+                          )}
                           {lead?.email && <div className="text-xs text-slate-400">{lead.email}</div>}
                           {!lead?.phone && !lead?.email && '—'}
                         </td>
@@ -775,6 +788,7 @@ export default function FollowUps({
                         <td className="space-x-2 whitespace-nowrap px-4 py-3 text-sm font-medium">
                           {item.status === 'PENDING' ? (
                             <>
+                              <DirectCallButton phone={lead?.phone} />
                               <button
                                 type="button"
                                 onClick={() => void handleComplete(item._id)}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 interface Employee {
   _id: string;
@@ -22,6 +23,7 @@ interface EmployeesProps {
 }
 
 export default function Employees({ token, role }: EmployeesProps): React.JSX.Element {
+  const { toast } = useFeedback();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -57,7 +59,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
       const data = await apiFetch(`/employees/${emp._id}/schools`, token);
       setEmpSchools(data);
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message ?? 'Failed to load schools');
     } finally {
       setSchoolsLoading(false);
     }
@@ -69,9 +71,10 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
       await apiFetch('/employees', token, { method: 'POST', body: JSON.stringify(formData) });
       setShowForm(false);
       setFormData({ name: '', email: '', password: '', role: 'EMPLOYEE' });
+      toast.success('Employee created.');
       fetchEmployees();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message ?? 'Failed to create employee');
     }
   };
 
@@ -81,9 +84,10 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
         method: 'PATCH',
         body: JSON.stringify({ isActive: !currentStatus }),
       });
+      toast.success(`Employee ${currentStatus ? 'deactivated' : 'activated'}.`);
       fetchEmployees();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message ?? 'Failed to update employee');
     }
   };
 
@@ -91,8 +95,8 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
   if (error) return <div className="p-4 text-red-500">{error}</div>;
 
   return (
-    <div className="flex h-full flex-col gap-4 lg:flex-row">
-      <div className="min-w-0 flex-1 space-y-6 overflow-auto">
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <div className="min-w-0 flex-1 space-y-6">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold text-slate-800">Employee Management</h2>
           <button
@@ -242,7 +246,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
 
       {/* Employee → Schools side panel */}
       {selectedEmp && (
-        <div className="w-full shrink-0 space-y-3 overflow-auto rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:w-72">
+        <div className="w-full shrink-0 space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7rem)] lg:w-72 lg:overflow-y-auto">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-slate-800">{selectedEmp.name}</h3>
             <button

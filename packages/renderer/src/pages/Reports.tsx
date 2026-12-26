@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { API_URL, apiFetch } from '../api';
+import { useFeedback } from '../components/FeedbackProvider';
 
 interface ReportsProps {
   token: string;
@@ -17,6 +18,7 @@ type TabKey =
 
 export default function Reports({ token, role }: ReportsProps): React.JSX.Element {
   const isManager = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const { toast } = useFeedback();
 
   const [activeTab, setActiveTab] = useState<TabKey>('daily-calling');
   const [period, setPeriod] = useState<string>('today');
@@ -125,8 +127,9 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
+      toast.success('Report exported.');
     } catch (err: any) {
-      alert(err.message || 'CSV export failed');
+      toast.error(err.message || 'CSV export failed');
     }
   };
 

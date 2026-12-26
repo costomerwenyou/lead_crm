@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../api';
 import type { Page } from '../App';
+import { DirectCallButton } from './DirectCallButton';
 
 export interface ReminderItem {
   _id: string;
@@ -13,7 +14,6 @@ interface HeaderProps {
   title: string;
   token: string;
   role: string;
-  onLogout: () => void;
   onOpenMobileMenu: () => void;
   onNavigate: (page: Page) => void;
   onOpenProfile?: (leadId: string) => void;
@@ -25,7 +25,6 @@ export default function Header({
   title,
   token,
   role,
-  onLogout,
   onOpenMobileMenu,
   onNavigate,
   onOpenProfile,
@@ -43,7 +42,7 @@ export default function Header({
         setUserName(me?.name ?? '');
         setUserEmail(me?.email ?? '');
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [token]);
 
   useEffect(() => {
@@ -85,22 +84,40 @@ export default function Header({
 
   const roleBadge =
     role === 'SUPER_ADMIN' ? 'Super Admin' : role === 'ADMIN' ? 'Admin' : 'Counsellor';
+  const hour = now.getHours();
+  const greeting =
+    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const mobileTitle = title === 'Overview' ? 'Admissions workspace' : title;
 
   return (
-    <header className="flex h-16 flex-shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+    <header className="flex h-16 flex-shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 text-slate-900 md:px-6">
+      {/* Left: Mobile greeting + avatar | Desktop/Tablet menu + title */}
       <div className="flex min-w-0 items-center gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('settings')}
+          title="Open Settings"
+          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-blue-500 bg-blue-50 text-xs font-bold text-blue-700 md:hidden"
+        >
+          {initials}
+        </button>
+        <div className="min-w-0 md:hidden">
+          <p className="text-[11px] font-medium text-slate-500">{greeting}</p>
+          <h1 className="truncate text-base font-bold leading-tight text-slate-900">{mobileTitle}</h1>
+        </div>
+
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 lg:hidden"
+          className="hidden h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 md:inline-flex lg:hidden"
         >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
           </svg>
         </button>
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-semibold text-slate-900 sm:text-lg">{title}</h1>
+        <div className="hidden min-w-0 md:block">
+          <h1 className="truncate text-lg font-semibold text-slate-900">{title}</h1>
         </div>
       </div>
 
@@ -111,7 +128,7 @@ export default function Header({
             type="button"
             onClick={() => setBellOpen((o) => !o)}
             aria-label="Follow-up reminders"
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50"
+            className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100 md:h-9 md:w-9 md:rounded-lg md:bg-white md:hover:bg-slate-50"
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.7} stroke="currentColor">
               <path
@@ -122,9 +139,8 @@ export default function Header({
             </svg>
             {urgentReminders.length > 0 && (
               <span
-                className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${
-                  overdueCount > 0 ? 'bg-red-600' : 'bg-amber-500'
-                }`}
+                className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${overdueCount > 0 ? 'bg-red-600' : 'bg-amber-500'
+                  }`}
               >
                 {urgentReminders.length > 9 ? '9+' : urgentReminders.length}
               </span>
@@ -132,7 +148,7 @@ export default function Header({
           </button>
 
           {bellOpen && (
-            <div className="absolute right-0 z-40 mt-2 w-80 max-w-[90vw] rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="absolute right-0 z-50 mt-2 w-80 max-w-[90vw] rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Follow-up Reminders</p>
@@ -166,9 +182,8 @@ export default function Header({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`h-2 w-2 flex-shrink-0 rounded-full ${
-                                isOverdue ? 'bg-red-500' : 'bg-amber-500'
-                              }`}
+                              className={`h-2 w-2 flex-shrink-0 rounded-full ${isOverdue ? 'bg-red-500' : 'bg-amber-500'
+                                }`}
                             />
                             <button
                               type="button"
@@ -194,13 +209,16 @@ export default function Header({
                           </p>
                           {r.note && <p className="mt-0.5 truncate text-[11px] text-slate-600">{r.note}</p>}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void markDone(r._id)}
-                          className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
-                        >
-                          Done
-                        </button>
+                        <div className="flex flex-shrink-0 items-center gap-1.5">
+                          <DirectCallButton phone={r.leadId?.phone} />
+                          <button
+                            type="button"
+                            onClick={() => void markDone(r._id)}
+                            className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                          >
+                            Done
+                          </button>
+                        </div>
                       </div>
                     );
                   })
@@ -210,20 +228,22 @@ export default function Header({
           )}
         </div>
 
-        {/* User info */}
-        <div className="hidden text-right sm:block">
-          <p className="text-sm font-medium leading-tight text-slate-800">{displayName}</p>
-          <p className="text-xs text-slate-500">{userEmail ? `${roleBadge} · ${userEmail}` : roleBadge}</p>
-        </div>
-        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white shadow-sm">
-          {initials}
-        </div>
+        {/* User info (opens Settings on desktop/tablet) */}
         <button
           type="button"
-          onClick={onLogout}
-          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:px-3 sm:py-2 sm:text-sm"
+          onClick={() => onNavigate('settings')}
+          title="Open Settings"
+          className="hidden items-center gap-2.5 rounded-xl px-2 py-1 text-left transition-colors hover:bg-slate-100 md:flex"
         >
-          Log out
+          <div className="text-right">
+            <p className="text-sm font-medium leading-tight text-slate-800">{displayName}</p>
+            <p className="text-xs text-slate-500">
+              {userEmail ? `${roleBadge} · ${userEmail}` : roleBadge}
+            </p>
+          </div>
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white shadow-sm">
+            {initials}
+          </div>
         </button>
       </div>
     </header>
