@@ -32,4 +32,18 @@ export class CallsController {
     const numDays = days ? parseInt(days, 10) : 14;
     return this.callsService.getDailyStats(numDays, employeeId, currentUser);
   }
+
+  @Get('interested')
+  async getInterestedCalls(
+    @CurrentUser() currentUser: User,
+    @Query('period') period?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    const validPeriods = ['today', 'week', 'month'];
+    const p = (period ?? 'month') as 'today' | 'week' | 'month';
+    if (!validPeriods.includes(p)) {
+      throw new BadRequestException('period must be one of: today, week, month');
+    }
+    return this.callsService.getInterestedCalls(p, employeeId, currentUser);
+  }
 }

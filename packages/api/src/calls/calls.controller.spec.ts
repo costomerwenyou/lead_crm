@@ -23,6 +23,7 @@ const ADMIN_USER: any = {
 const mockCallsService = () => ({
   getStats: jest.fn(),
   getDailyStats: jest.fn(),
+  getInterestedCalls: jest.fn(),
 });
 
 describe('CallsController', () => {
@@ -77,6 +78,21 @@ describe('CallsController', () => {
       callsService.getDailyStats.mockResolvedValue([]);
       await controller.getDailyStats(ADMIN_USER, '30', EMP_ID);
       expect(callsService.getDailyStats).toHaveBeenCalledWith(30, EMP_ID, ADMIN_USER);
+    });
+  });
+
+  describe('GET /api/calls/interested', () => {
+    it('defaults to month period and forwards current user', async () => {
+      callsService.getInterestedCalls.mockResolvedValue({ data: [], total: 0 });
+      const res = await controller.getInterestedCalls(EMPLOYEE_USER);
+      expect(callsService.getInterestedCalls).toHaveBeenCalledWith('month', undefined, EMPLOYEE_USER);
+      expect(res).toEqual({ data: [], total: 0 });
+    });
+
+    it('rejects invalid period', async () => {
+      await expect(controller.getInterestedCalls(EMPLOYEE_USER, 'yearly')).rejects.toThrow(
+        BadRequestException,
+      );
     });
   });
 });

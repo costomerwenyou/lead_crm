@@ -215,12 +215,11 @@ export default function StudentProfileDrawer({
     try {
       const body: any = { outcome: callOutcome };
       if (callOutcome === 'NOT_INTERESTED') {
-        if (!callReason.trim() || !callNote.trim()) {
-          setCallError('Reason and Note are required when outcome is Not Interested.');
+        if (!callReason.trim()) {
+          setCallError('Reason is required when outcome is Not Interested.');
           return;
         }
         body.reason = callReason.trim();
-        body.note = callNote.trim();
       } else if (callOutcome === 'INTERESTED') {
         if (!callFollowUpDate) {
           setCallError('Follow-up date & time is mandatory when outcome is Interested.');
@@ -715,21 +714,12 @@ export default function StudentProfileDrawer({
                       </select>
 
                       {callOutcome === 'NOT_INTERESTED' && (
-                        <>
-                          <input
-                            value={callReason}
-                            onChange={(e) => setCallReason(e.target.value)}
-                            placeholder="Reason *"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                          />
-                          <textarea
-                            value={callNote}
-                            onChange={(e) => setCallNote(e.target.value)}
-                            placeholder="Note *"
-                            rows={2}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                          />
-                        </>
+                        <input
+                          value={callReason}
+                          onChange={(e) => setCallReason(e.target.value)}
+                          placeholder="Reason *"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                        />
                       )}
 
                       {callOutcome === 'INTERESTED' && (

@@ -27,7 +27,7 @@ export class CreateCallDto {
 
   /**
    * Cross-field validation enforcing business rules:
-   * - NOT_INTERESTED requires non-empty reason and note
+   * - NOT_INTERESTED requires non-empty reason (note is optional)
    * - INTERESTED requires a valid followUpDate
    * - NOT_RECEIVED has no extra mandatory fields
    */
@@ -35,9 +35,6 @@ export class CreateCallDto {
     if (dto.outcome === CallOutcome.NOT_INTERESTED) {
       if (!dto.reason?.trim()) {
         throw new BadRequestException('reason is required when outcome is NOT_INTERESTED');
-      }
-      if (!dto.note?.trim()) {
-        throw new BadRequestException('note is required when outcome is NOT_INTERESTED');
       }
     }
 

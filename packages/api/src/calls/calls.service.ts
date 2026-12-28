@@ -284,4 +284,50 @@ export class CallsService {
 
     return dailyAgg;
   }
+
+  /**
+   * Lists INTERESTED calls for the requested period (today | week | month),
+   * populated with lead and school details for school-segregated drill-downs.
+   */
+  async getInterestedCalls(
+    period: 'today' | 'week' | 'month' = 'month',
+    requestedEmployeeId: string | undefined,
+    currentUser: User,
+  ) {
+    let targetEmployeeId: string | undefined;
+    if (currentUser.role === Role.EMPLOYEE) {
+      targetEmployeeId = (currentUser as any)._id.toString();
+    } else if (requestedEmployeeId) {
+      if (!Types.ObjectId.isValid(requestedEmployeeId)) {
+        throw new BadRequestException('Invalid employeeId');
+      }
+      targetEmployeeId = requestedEmployeeId;
+    }
+
+    const range = getISTDateRange(period);
+    const query: any = {
+      outcome: CallOutcome.INTERESTED,
+      calledAt: { $gte: range.start, $lte: range.end },
+    };
+    if (targetEmployeeId) {
+      query.employeeId = new Types.ObjectId(targetEmployeeId);
+    }
+
+    const [data, total] = await Promise.all([
+      this.callModel
+        .find(query)
+        .sort({ calledAt: -1 })
+        .limit(500)
+        .populate({
+          path: 'leadId',
+          select: 'name phone classSection schoolId',
+          populate: { path: 'schoolId', select: 'name code' },
+        })
+        .populate('employeeId', 'name email')
+        .exec(),
+      this.callModel.countDocuments(query).exec(),
+    ]);
+
+    return { data, total };
+  }
 }

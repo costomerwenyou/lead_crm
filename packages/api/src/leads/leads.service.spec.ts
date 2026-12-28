@@ -7,9 +7,17 @@ import { CallOutcome } from './schemas/call-activity.schema';
 // documented but cannot be verified without a live Mongo instance.
 
 describe('CreateCallDto.validateOutcomeFields', () => {
-  // ── NOT_INTERESTED: both fields required ────────────────────────────────────
+  // ── NOT_INTERESTED: reason required, note optional ──────────────────────────
 
-  it('accepts NOT_INTERESTED with reason and note', () => {
+  it('accepts NOT_INTERESTED with reason only (without note)', () => {
+    const dto: CreateCallDto = Object.assign(new CreateCallDto(), {
+      outcome: CallOutcome.NOT_INTERESTED,
+      reason: 'Budget constraints',
+    });
+    expect(() => CreateCallDto.validateOutcomeFields(dto)).not.toThrow();
+  });
+
+  it('accepts NOT_INTERESTED with reason and optional note', () => {
     const dto: CreateCallDto = Object.assign(new CreateCallDto(), {
       outcome: CallOutcome.NOT_INTERESTED,
       reason: 'Budget constraints',
@@ -35,25 +43,6 @@ describe('CreateCallDto.validateOutcomeFields', () => {
     });
     expect(() => CreateCallDto.validateOutcomeFields(dto)).toThrow(BadRequestException);
     expect(() => CreateCallDto.validateOutcomeFields(dto)).toThrow(/reason is required/);
-  });
-
-  it('rejects NOT_INTERESTED when note is missing', () => {
-    const dto: CreateCallDto = Object.assign(new CreateCallDto(), {
-      outcome: CallOutcome.NOT_INTERESTED,
-      reason: 'Budget',
-    });
-    expect(() => CreateCallDto.validateOutcomeFields(dto)).toThrow(BadRequestException);
-    expect(() => CreateCallDto.validateOutcomeFields(dto)).toThrow(/note is required/);
-  });
-
-  it('rejects NOT_INTERESTED when note is whitespace only', () => {
-    const dto: CreateCallDto = Object.assign(new CreateCallDto(), {
-      outcome: CallOutcome.NOT_INTERESTED,
-      reason: 'Budget',
-      note: '\t\n',
-    });
-    expect(() => CreateCallDto.validateOutcomeFields(dto)).toThrow(BadRequestException);
-    expect(() => CreateCallDto.validateOutcomeFields(dto)).toThrow(/note is required/);
   });
 
   // ── NOT_RECEIVED: reason/note optional ─────────────────────────────────────

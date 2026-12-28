@@ -5,6 +5,7 @@ import DemoDataControls from '../components/DemoDataControls';
 import { CallTrendChart, DonutChart, FunnelBars } from '../components/Charts';
 import { DirectCallButton, toTelHref } from '../components/DirectCallButton';
 import { useFeedback } from '../components/FeedbackProvider';
+import OverviewTagDrawer, { type OverviewTagKey } from '../components/OverviewTagDrawer';
 
 interface OverviewProps {
   token: string;
@@ -122,6 +123,7 @@ export default function Overview({
   const [collegeVisitSummary, setCollegeVisitSummary] = useState<CollegeVisitSummary | null>(null);
   const [applicationSummary, setApplicationSummary] = useState<ApplicationSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [activeTag, setActiveTag] = useState<OverviewTagKey | null>(null);
 
   const fetchStats = useCallback(async () => {
     setLoading(true);
@@ -343,7 +345,11 @@ export default function Overview({
 
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+        <button
+          type="button"
+          onClick={() => setActiveTag('active-leads')}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500/40 sm:p-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
               Active Leads
@@ -356,9 +362,13 @@ export default function Overview({
           <p className="mt-1 text-[11px] text-slate-500 sm:text-xs">
             {stats?.byPeriod.month ?? 0} calls this month
           </p>
-        </div>
+        </button>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+        <button
+          type="button"
+          onClick={() => setActiveTag('interested')}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500/40 sm:p-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
               Interest Rate
@@ -371,9 +381,13 @@ export default function Overview({
           <p className="mt-1 text-[11px] text-slate-500 sm:text-xs">
             Of {stats?.totalCalls ?? 0} calls ({period})
           </p>
-        </div>
+        </button>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+        <button
+          type="button"
+          onClick={() => setActiveTag('pipeline')}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500/40 sm:p-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
               Pipeline
@@ -386,9 +400,13 @@ export default function Overview({
           <p className="mt-1 text-[11px] text-slate-500 sm:text-xs">
             {applicationSummary?.pendingRequests ?? 0} pending 2nd app
           </p>
-        </div>
+        </button>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+        <button
+          type="button"
+          onClick={() => setActiveTag('fees')}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-amber-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-500/40 sm:p-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">
               Fee Collected
@@ -403,7 +421,7 @@ export default function Overview({
           <p className="mt-1 truncate text-[11px] text-slate-500 sm:text-xs">
             Due: {formatINR(feeTotals?.totalPending ?? 0)}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Analytics & Charts Grid */}
@@ -763,6 +781,15 @@ export default function Overview({
           )}
         </div>
       </div>
+
+      <OverviewTagDrawer
+        activeTag={activeTag}
+        period={period}
+        employeeId={isManager && selectedEmpId ? selectedEmpId : undefined}
+        token={token}
+        onClose={() => setActiveTag(null)}
+        onOpenProfile={onOpenProfile}
+      />
     </div>
   );
 }
