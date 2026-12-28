@@ -28,7 +28,7 @@ export class LeadsService implements OnModuleInit {
     @InjectModel(CallActivity.name) private callModel: Model<CallActivity>,
     @InjectModel(SchoolAllocation.name) private allocationModel: Model<SchoolAllocation>,
     @InjectModel(FollowUp.name) private followUpModel: Model<FollowUp>,
-  ) {}
+  ) { }
 
   async onModuleInit() {
     // Safe migration: drop obsolete unique index { schoolId: 1, phone: 1 } if present
@@ -178,7 +178,7 @@ export class LeadsService implements OnModuleInit {
     schoolId?: string,
     search?: string,
     allowedSchoolIds?: string[], // undefined = no filter (admin); [] = no access
-  ): Promise<{ data: Lead[]; total: number }> {
+  ): Promise<{ data: Array<Record<string, any>>; total: number }> {
     const limit_ = Math.min(limit, 200); // ponytail: hard cap
     const query: any = {};
 
@@ -198,10 +198,53 @@ export class LeadsService implements OnModuleInit {
         : { $in: allowed };
     }
 
-    const [data, total] = await Promise.all([
+    const [docs, total] = await Promise.all([
       this.leadModel.find(query).skip(skip).limit(limit_).populate('schoolId', 'name code').exec(),
       this.leadModel.countDocuments(query).exec(),
     ]);
+
+    const leadIds = docs.map((d) => d._id);
+    const latestCalls =
+      leadIds.length > 0 && typeof this.callModel.aggregate === 'function'
+        ? await this.callModel
+          .aggregate([
+            { $match: { leadId: { $in: leadIds } } },
+            { $sort: { callNumber: -1, calledAt: -1 } },
+            {
+              $group: {
+                _id: '$leadId',
+                outcome: { $first: '$outcome' },
+                calledAt: { $first: '$calledAt' },
+                callCount: { $sum: 1 },
+              },
+            },
+          ])
+          .exec()
+        : [];
+
+    const outcomeMap = new Map<
+      string,
+      { outcome: CallOutcome; calledAt: Date; callCount: number }
+    >();
+    for (const c of latestCalls) {
+      outcomeMap.set(c._id.toString(), {
+        outcome: c.outcome,
+        calledAt: c.calledAt,
+        callCount: c.callCount,
+      });
+    }
+
+    const data = docs.map((doc) => {
+      const plain = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+      const callInfo = outcomeMap.get((doc._id as Types.ObjectId).toString());
+      return {
+        ...plain,
+        latestOutcome: callInfo?.outcome ?? null,
+        lastCalledAt: callInfo?.calledAt ?? null,
+        callCount: callInfo?.callCount ?? 0,
+      };
+    });
+
     return { data, total };
   }
 
@@ -396,7 +439,7 @@ export class LeadsService implements OnModuleInit {
     return this.callModel
       .find({ leadId: new Types.ObjectId(leadId) })
       .populate('employeeId', 'name email')
-      .sort({ callNumber: 1 })
+      .sort({ callNumber: -1, calledAt: -1 })
       .exec();
   }
 }

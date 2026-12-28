@@ -82,7 +82,11 @@ export default function StudentProfileDrawer({
         apiFetch(`/applications/by-lead/${leadId}`, token).catch(() => []),
       ]);
       setLead(leadRes);
-      setCalls(Array.isArray(callsRes) ? callsRes : []);
+      setCalls(
+        Array.isArray(callsRes)
+          ? [...callsRes].sort((a, b) => (b.callNumber ?? 0) - (a.callNumber ?? 0))
+          : [],
+      );
       setFollowUps(fuRes?.data ?? []);
       setMeetings(meetRes?.data ?? []);
       setHomeVisits(hvRes?.data ?? []);
@@ -241,6 +245,7 @@ export default function StudentProfileDrawer({
       setCallFollowUpNote('');
       await loadAll();
       onUpdated?.();
+      window.dispatchEvent(new CustomEvent('lead:updated'));
     } catch (err: any) {
       setCallError(err.message ?? 'Failed to log call');
     }
@@ -519,11 +524,10 @@ export default function StudentProfileDrawer({
                     <button
                       type="button"
                       onClick={() => void handleToggleActive()}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                        lead.isActive
-                          ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
-                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                      }`}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${lead.isActive
+                        ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
                     >
                       {lead.isActive ? 'Deactivate' : 'Activate'}
                     </button>

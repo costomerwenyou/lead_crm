@@ -22,6 +22,9 @@ interface Lead {
   referralName?: string;
   classSection?: string;
   isActive: boolean;
+  latestOutcome?: CallOutcome | null;
+  lastCalledAt?: string | null;
+  callCount?: number;
 }
 
 type CallOutcome = 'NOT_RECEIVED' | 'NOT_INTERESTED' | 'INTERESTED';
@@ -58,7 +61,7 @@ const outcomeBadge = (outcome: CallOutcome) => {
   const map: Record<CallOutcome, string> = {
     INTERESTED: 'bg-emerald-100 text-emerald-800',
     NOT_INTERESTED: 'bg-red-100 text-red-800',
-    NOT_RECEIVED: 'bg-slate-100 text-slate-600',
+    NOT_RECEIVED: 'bg-amber-100 text-amber-800',
   };
   const labels: Record<CallOutcome, string> = {
     INTERESTED: 'Interested',
@@ -72,10 +75,29 @@ const outcomeBadge = (outcome: CallOutcome) => {
   );
 };
 
+const leadOutcomeBadge = (outcome?: CallOutcome | null, callCount?: number) => {
+  if (!outcome) {
+    return (
+      <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
+        Not Called
+      </span>
+    );
+  }
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      {outcomeBadge(outcome)}
+      {callCount && callCount > 1 ? (
+        <span className="text-[11px] font-medium text-slate-400">({callCount})</span>
+      ) : null}
+    </div>
+  );
+};
+
 const schoolName = (s: Lead['schoolId']) =>
   typeof s === 'object' && s !== null ? (s as School).name : String(s);
 
-type SortKey = 'name' | 'school' | 'classSection' | 'enquiryDate' | 'status';
+type SortKey = 'name' | 'school' | 'classSection' | 'enquiryDate' | 'outcome';
+type OutcomeFilter = 'ALL' | CallOutcome | 'NOT_CALLED';
 
 export default function Leads({
   token,
@@ -92,7 +114,7 @@ export default function Leads({
   const limit = 50;
   const [search, setSearch] = useState('');
   const [schoolFilter, setSchoolFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('ALL');
   const [classFilter, setClassFilter] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('enquiryDate');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -174,8 +196,14 @@ export default function Leads({
 
   const filteredAndSorted = useMemo(() => {
     const filtered = leads.filter((l) => {
-      if (statusFilter === 'ACTIVE' && !l.isActive) return false;
-      if (statusFilter === 'INACTIVE' && l.isActive) return false;
+      if (outcomeFilter === 'NOT_CALLED' && l.latestOutcome) return false;
+      if (
+        outcomeFilter !== 'ALL' &&
+        outcomeFilter !== 'NOT_CALLED' &&
+        l.latestOutcome !== outcomeFilter
+      ) {
+        return false;
+      }
       if (classFilter && (l.classSection ?? '') !== classFilter) return false;
       return true;
     });
@@ -186,12 +214,16 @@ export default function Leads({
       if (sortKey === 'school') return schoolName(a.schoolId).localeCompare(schoolName(b.schoolId)) * dir;
       if (sortKey === 'classSection')
         return (a.classSection ?? '').localeCompare(b.classSection ?? '') * dir;
-      if (sortKey === 'status') return ((a.isActive ? 1 : 0) - (b.isActive ? 1 : 0)) * dir;
+      if (sortKey === 'outcome') {
+        const oa = a.latestOutcome ?? 'ZZZ';
+        const ob = b.latestOutcome ?? 'ZZZ';
+        return oa.localeCompare(ob) * dir;
+      }
       const da = a.enquiryDate ? new Date(a.enquiryDate).getTime() : 0;
       const db = b.enquiryDate ? new Date(b.enquiryDate).getTime() : 0;
       return (da - db) * dir;
     });
-  }, [leads, statusFilter, classFilter, sortKey, sortDir]);
+  }, [leads, outcomeFilter, classFilter, sortKey, sortDir]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -223,7 +255,7 @@ export default function Leads({
     const rows = filteredAndSorted.filter((l) => selectedIds.has(l._id));
     if (!rows.length) return;
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const header = ['School', 'Name', 'Class', 'Phone', 'Alt Phone', 'Email', 'Designation', 'Status'];
+    const header = ['School', 'Name', 'Class', 'Phone', 'Alt Phone', 'Email', 'Designation', 'Outcome', 'Status'];
     const lines = [
       header.join(','),
       ...rows.map((l) =>
@@ -235,6 +267,7 @@ export default function Leads({
           l.phone2 ?? '',
           l.email ?? '',
           l.designation ?? '',
+          l.latestOutcome ?? 'NOT_CALLED',
           l.isActive ? 'Active' : 'Inactive',
         ]
           .map(esc)
@@ -250,6 +283,9 @@ export default function Leads({
     URL.revokeObjectURL(url);
   };
 
+  const sortCallsDesc = (list: CallRecord[]) =>
+    [...list].sort((a, b) => (b.callNumber ?? 0) - (a.callNumber ?? 0));
+
   const openCallPanel = async (lead: Lead) => {
     setSelectedLead(lead);
     setShowCallForm(false);
@@ -257,7 +293,7 @@ export default function Leads({
     setCallsLoading(true);
     try {
       const data: any = await apiFetch(`/leads/${lead._id}/calls`, token);
-      setCalls(Array.isArray(data) ? data : []);
+      setCalls(Array.isArray(data) ? sortCallsDesc(data) : []);
     } catch {
       setCalls([]);
     } finally {
@@ -315,7 +351,9 @@ export default function Leads({
         if (callNote) body.note = callNote;
       }
 
-      await apiFetch(`/leads/${selectedLead._id}/calls`, token, {
+      const targetLeadId = selectedLead._id;
+      const recordedOutcome = callOutcome;
+      await apiFetch(`/leads/${targetLeadId}/calls`, token, {
         method: 'POST',
         body: JSON.stringify(body),
       });
@@ -325,8 +363,16 @@ export default function Leads({
       setCallNote('');
       setCallFollowUpDate('');
       setCallFollowUpNote('');
-      const data: any = await apiFetch(`/leads/${selectedLead._id}/calls`, token);
-      setCalls(Array.isArray(data) ? data : []);
+      setLeads((prev) =>
+        prev.map((l) =>
+          l._id === targetLeadId
+            ? { ...l, latestOutcome: recordedOutcome, callCount: (l.callCount ?? 0) + 1 }
+            : l,
+        ),
+      );
+      const data: any = await apiFetch(`/leads/${targetLeadId}/calls`, token);
+      setCalls(Array.isArray(data) ? sortCallsDesc(data) : []);
+      void fetchLeads();
     } catch (e: any) {
       setCallError(e.message);
     }
@@ -399,13 +445,15 @@ export default function Leads({
           </select>
 
           <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
+            value={outcomeFilter}
+            onChange={(e) => setOutcomeFilter(e.target.value as OutcomeFilter)}
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
           >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">Active Only</option>
-            <option value="INACTIVE">Inactive Only</option>
+            <option value="ALL">All Outcomes</option>
+            <option value="INTERESTED">Interested</option>
+            <option value="NOT_INTERESTED">Not Interested</option>
+            <option value="NOT_RECEIVED">Not Received</option>
+            <option value="NOT_CALLED">Not Called</option>
           </select>
 
           <select
@@ -548,7 +596,10 @@ export default function Leads({
                         </p>
                       </div>
                     </div>
-                    {badge(lead.isActive)}
+                    <div className="flex flex-col items-end gap-1">
+                      {leadOutcomeBadge(lead.latestOutcome, lead.callCount)}
+                      {!lead.isActive && badge(false)}
+                    </div>
                   </div>
 
                   <div className="mt-2 space-y-0.5 text-xs text-slate-600">
@@ -621,10 +672,10 @@ export default function Leads({
                         Enquiry{sortIndicator('enquiryDate')}
                       </th>
                       <th
-                        onClick={() => toggleSort('status')}
+                        onClick={() => toggleSort('outcome')}
                         className="cursor-pointer px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800"
                       >
-                        Status{sortIndicator('status')}
+                        Outcome{sortIndicator('outcome')}
                       </th>
                       <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
                         Actions
@@ -672,7 +723,12 @@ export default function Leads({
                             ? new Date(lead.enquiryDate).toLocaleDateString()
                             : '—'}
                         </td>
-                        <td className="px-4 py-3">{badge(lead.isActive)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {leadOutcomeBadge(lead.latestOutcome, lead.callCount)}
+                            {!lead.isActive && badge(false)}
+                          </div>
+                        </td>
                         <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right text-xs font-semibold">
                           <DirectCallButton
                             phone={lead.phone}
