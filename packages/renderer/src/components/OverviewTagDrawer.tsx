@@ -113,11 +113,13 @@ export default function OverviewTagDrawer({
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<any[]>([]);
+  const [expandedSchools, setExpandedSchools] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!activeTag) return;
     let cancelled = false;
     setQuery('');
+    setExpandedSchools(new Set());
     setError('');
     setLoading(true);
 
@@ -225,6 +227,15 @@ export default function OverviewTagDrawer({
     onOpenProfile(leadId);
   };
 
+  const toggleSchool = (schoolKey: string) => {
+    setExpandedSchools((prev) => {
+      const next = new Set(prev);
+      if (next.has(schoolKey)) next.delete(schoolKey);
+      else next.add(schoolKey);
+      return next;
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
@@ -290,14 +301,22 @@ export default function OverviewTagDrawer({
                 activeTag === 'pipeline'
                   ? group.items.filter((a) => a.status === 'APPROVED').length
                   : 0;
+              const isExpanded = Boolean(query.trim()) || expandedSchools.has(group.schoolKey);
 
               return (
                 <section
                   key={group.schoolKey}
                   className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
                 >
-                  {/* School Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+                  {/* School Header (click to expand/collapse leads) */}
+                  <button
+                    type="button"
+                    onClick={() => toggleSchool(group.schoolKey)}
+                    aria-expanded={isExpanded}
+                    className={`flex w-full flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2.5 text-left transition-colors hover:bg-slate-100/80 ${
+                      isExpanded ? 'border-b border-slate-200' : ''
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">{group.schoolName}</span>
                       {group.schoolCode && (
@@ -333,10 +352,27 @@ export default function OverviewTagDrawer({
                           {group.items.length}
                         </span>
                       )}
+                      <svg
+                        className={`h-4 w-4 text-slate-400 transition-transform ${
+                          isExpanded ? 'rotate-180' : ''
+                        }`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={2}
+                        stroke="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+                        />
+                      </svg>
                     </div>
-                  </div>
+                  </button>
 
                   {/* School Rows */}
+                  {isExpanded && (
                   <ul className="divide-y divide-slate-100">
                     {group.items.map((item) => {
                       if (activeTag === 'active-leads') {
@@ -491,6 +527,7 @@ export default function OverviewTagDrawer({
                       );
                     })}
                   </ul>
+                  )}
                 </section>
               );
             })
