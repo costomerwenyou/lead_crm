@@ -260,10 +260,15 @@ export default function Sidebar({
 
         {/* Navigation groups */}
         <nav className="no-scrollbar flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
-          {groups.map((group) => {
+          {groups.map((group, index) => {
             const isOpen = openGroups[group.id] ?? true;
             return (
-              <div key={group.id}>
+              <div
+                key={group.id}
+                className={
+                  index > 0 && !isMobileDrawer && !isRail ? 'border-t border-slate-800/80 pt-3' : ''
+                }
+              >
                 {!isRail ? (
                   <button
                     type="button"

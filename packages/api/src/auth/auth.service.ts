@@ -35,10 +35,22 @@ export class AuthService {
     private resetRequestModel?: Model<PasswordResetRequest>,
   ) {}
 
+  private async findUserForAuth(identifier: string) {
+    const trimmed = identifier.trim();
+    if (!trimmed) return null;
+    if (typeof (this.usersService as unknown as { findByIdentifierForAuth?: (id: string) => Promise<any> }).findByIdentifierForAuth === 'function') {
+      return (this.usersService as unknown as { findByIdentifierForAuth: (id: string) => Promise<any> }).findByIdentifierForAuth(trimmed);
+    }
+    return this.usersService.findByEmailForAuth(trimmed.toLowerCase());
+  }
+
   async login(loginDto: LoginDto) {
-    // 1. Find user (with password hash selected)
-    const normalizedEmail = loginDto.email.toLowerCase().trim();
-    const user = await this.usersService.findByEmailForAuth(normalizedEmail);
+    // 1. Find user by Employee ID or Email (with password hash selected)
+    const rawIdentifier = (loginDto.identifier ?? loginDto.employeeId ?? loginDto.email ?? '').trim();
+    if (!rawIdentifier) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    const user = await this.findUserForAuth(rawIdentifier);
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
     }
@@ -50,15 +62,21 @@ export class AuthService {
     }
 
     // 3. Generate JWT payload
-    const payload = { sub: user._id, email: user.email, role: user.role, name: user.name };
+    const payload = {
+      sub: user._id,
+      employeeId: user.employeeId,
+      email: user.email,
+      role: user.role,
+      name: user.name,
+    };
     return {
       access_token: await this.jwtService.signAsync(payload),
     };
   }
 
   async requestPasswordReset(dto: ForgotPasswordDto) {
-    const email = dto.email.toLowerCase().trim();
-    const user = await this.usersService.findByEmailForAuth(email);
+    const rawIdentifier = (dto.identifier ?? dto.email ?? '').trim();
+    const user = rawIdentifier ? await this.findUserForAuth(rawIdentifier) : null;
 
     if (user && user.isActive && this.resetRequestModel) {
       const existing = await this.resetRequestModel
@@ -78,7 +96,8 @@ export class AuthService {
       } else {
         await new this.resetRequestModel({
           userId: user._id,
-          email,
+          employeeId: user.employeeId,
+          email: user.email,
           note: dto.note?.trim() || undefined,
           status: PasswordResetStatus.PENDING,
           attempts: 0,
@@ -86,10 +105,10 @@ export class AuthService {
       }
     }
 
-    // Generic response prevents email enumeration
+    // Generic response prevents account enumeration
     return {
       message:
-        'If an active account matches this email, a password reset request has been sent to your administrator.',
+        'If an active account matches this Employee ID or email, a password reset request has been sent to your administrator.',
     };
   }
 
@@ -99,8 +118,8 @@ export class AuthService {
       .find({
         status: { $in: [PasswordResetStatus.PENDING, PasswordResetStatus.CODE_ISSUED] },
       })
-      .populate('userId', 'name email role isActive')
-      .populate('issuedBy', 'name email')
+      .populate('userId', 'name employeeId email role isActive')
+      .populate('issuedBy', 'name employeeId email')
       .sort({ updatedAt: -1 })
       .limit(50)
       .exec();
@@ -145,6 +164,7 @@ export class AuthService {
     } else {
       await new this.resetRequestModel({
         userId: targetUser._id,
+        employeeId: targetUser.employeeId,
         email: targetUser.email,
         status: PasswordResetStatus.CODE_ISSUED,
         resetCodeHash,
@@ -157,6 +177,7 @@ export class AuthService {
     return {
       resetCode: code,
       expiresAt: codeExpiresAt,
+      employeeId: targetUser.employeeId,
       email: targetUser.email,
     };
   }
@@ -210,8 +231,8 @@ export class AuthService {
     if (!this.resetRequestModel) {
       throw new BadRequestException('Password reset store is not configured');
     }
-    const email = dto.email.toLowerCase().trim();
-    const user = await this.usersService.findByEmailForAuth(email);
+    const rawIdentifier = (dto.identifier ?? dto.email ?? '').trim();
+    const user = rawIdentifier ? await this.findUserForAuth(rawIdentifier) : null;
     if (!user || !user.isActive) {
       throw new BadRequestException('Invalid or expired reset code');
     }

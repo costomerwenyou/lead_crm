@@ -3,16 +3,24 @@ import { Role } from '../../users/schemas/user.schema';
 
 export class CreateEmployeeDto {
   @IsString()
+  @IsOptional()
+  employeeId?: string;
+
+  @IsString()
   @IsNotEmpty()
   name!: string;
 
   @IsEmail()
-  @IsNotEmpty()
-  email!: string;
+  @IsOptional()
+  email?: string;
 
   @IsString()
   @IsOptional()
   phone?: string;
+
+  @IsString()
+  @IsOptional()
+  designation?: string;
 
   @IsString()
   @IsNotEmpty()

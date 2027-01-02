@@ -9,14 +9,20 @@ export enum Role {
 
 @Schema({ timestamps: true })
 export class User extends Document {
-  @Prop({ required: true })
+  @Prop({ unique: true, sparse: true, uppercase: true, trim: true })
+  employeeId?: string;
+
+  @Prop({ required: true, trim: true })
   name!: string;
 
-  @Prop({ required: true, unique: true, lowercase: true, trim: true })
-  email!: string;
+  @Prop({ unique: true, sparse: true, lowercase: true, trim: true })
+  email?: string;
 
   @Prop({ trim: true })
   phone?: string;
+
+  @Prop({ trim: true })
+  designation?: string;
 
   // select: false ensures the hash is never accidentally returned in queries
   @Prop({ required: true, select: false })

@@ -39,9 +39,21 @@ export class EmployeesController {
       throw new ForbiddenException('Only a SUPER_ADMIN can create another SUPER_ADMIN');
     }
 
+    const normalizedEmployeeId = createEmployeeDto.employeeId?.trim().toUpperCase() || undefined;
+    const normalizedEmail = createEmployeeDto.email?.trim().toLowerCase() || undefined;
+    if (!normalizedEmployeeId && !normalizedEmail) {
+      throw new BadRequestException('Either Employee ID or Email must be provided');
+    }
+
     const passwordHash = await bcrypt.hash(createEmployeeDto.password, 10);
+    const { employeeId: _eid, email: _em, designation: _des, ...restDto } = createEmployeeDto;
     const userToCreate = {
-      ...createEmployeeDto,
+      ...restDto,
+      ...(normalizedEmployeeId ? { employeeId: normalizedEmployeeId } : {}),
+      ...(normalizedEmail ? { email: normalizedEmail } : {}),
+      ...(createEmployeeDto.designation?.trim()
+        ? { designation: createEmployeeDto.designation.trim() }
+        : {}),
       passwordHash,
     };
 
@@ -127,6 +139,19 @@ export class EmployeesController {
       throw new ForbiddenException('You do not have permission to grant SUPER_ADMIN privileges');
     }
 
-    return this.usersService.update(id, updateEmployeeDto);
+    const updatePayload = {
+      ...updateEmployeeDto,
+      ...(updateEmployeeDto.employeeId !== undefined
+        ? { employeeId: updateEmployeeDto.employeeId.trim().toUpperCase() || undefined }
+        : {}),
+      ...(updateEmployeeDto.email !== undefined
+        ? { email: updateEmployeeDto.email.trim().toLowerCase() || undefined }
+        : {}),
+      ...(updateEmployeeDto.designation !== undefined
+        ? { designation: updateEmployeeDto.designation.trim() || undefined }
+        : {}),
+    };
+
+    return this.usersService.update(id, updatePayload);
   }
 }

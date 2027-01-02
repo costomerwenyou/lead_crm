@@ -1,8 +1,13 @@
-import { IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class ForgotPasswordDto {
-  @IsEmail()
-  email!: string;
+  @IsString()
+  @IsOptional()
+  identifier?: string;
+
+  @IsString()
+  @IsOptional()
+  email?: string;
 
   @IsString()
   @IsOptional()

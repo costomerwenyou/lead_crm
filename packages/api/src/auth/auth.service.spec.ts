@@ -17,6 +17,7 @@ describe('AuthService', () => {
   let authService: AuthService;
   let usersService: {
     findByEmailForAuth: jest.Mock;
+    findByIdentifierForAuth: jest.Mock;
     findById: jest.Mock;
     update: jest.Mock;
   };
@@ -26,6 +27,7 @@ describe('AuthService', () => {
   beforeEach(async () => {
     usersService = {
       findByEmailForAuth: jest.fn(),
+      findByIdentifierForAuth: jest.fn(),
       findById: jest.fn(),
       update: jest.fn(),
     };
@@ -62,14 +64,14 @@ describe('AuthService', () => {
   });
 
   it('should throw UnauthorizedException if user not found', async () => {
-    usersService.findByEmailForAuth!.mockResolvedValue(null);
+    usersService.findByIdentifierForAuth!.mockResolvedValue(null);
     await expect(
       authService.login({ email: 'test@test.com', password: 'password' }),
     ).rejects.toThrow(UnauthorizedException);
   });
 
   it('should throw UnauthorizedException if user is inactive', async () => {
-    usersService.findByEmailForAuth!.mockResolvedValue({ isActive: false } as any);
+    usersService.findByIdentifierForAuth!.mockResolvedValue({ isActive: false } as any);
     await expect(
       authService.login({ email: 'test@test.com', password: 'password' }),
     ).rejects.toThrow(UnauthorizedException);
@@ -77,7 +79,7 @@ describe('AuthService', () => {
 
   it('should throw UnauthorizedException for incorrect password', async () => {
     const hash = await bcrypt.hash('correct', 10);
-    usersService.findByEmailForAuth!.mockResolvedValue({
+    usersService.findByIdentifierForAuth!.mockResolvedValue({
       isActive: true,
       passwordHash: hash,
     } as any);
@@ -89,7 +91,7 @@ describe('AuthService', () => {
 
   it('should return a token for valid credentials', async () => {
     const hash = await bcrypt.hash('correct', 10);
-    usersService.findByEmailForAuth!.mockResolvedValue({
+    usersService.findByIdentifierForAuth!.mockResolvedValue({
       _id: '123',
       email: 'test@test.com',
       name: 'Test',
@@ -104,32 +106,60 @@ describe('AuthService', () => {
     expect(result.access_token).toBe('fake_jwt_token');
     expect(jwtService.signAsync).toHaveBeenCalledWith({
       sub: '123',
+      employeeId: undefined,
       email: 'test@test.com',
       role: Role.ADMIN,
       name: 'Test',
     });
   });
 
+  it('should sign in using Employee ID and <ID>@123 password', async () => {
+    const hash = await bcrypt.hash('SJ@123', 10);
+    usersService.findByIdentifierForAuth!.mockResolvedValue({
+      _id: '456',
+      employeeId: 'SJ',
+      name: 'SUREKHA JAGADISH',
+      role: Role.EMPLOYEE,
+      isActive: true,
+      passwordHash: hash,
+    } as any);
+    jwtService.signAsync!.mockResolvedValue('emp_jwt_token');
+
+    const result = await authService.login({ identifier: ' sj ', password: 'SJ@123' });
+
+    expect(usersService.findByIdentifierForAuth).toHaveBeenCalledWith('sj');
+    expect(result.access_token).toBe('emp_jwt_token');
+    expect(jwtService.signAsync).toHaveBeenCalledWith({
+      sub: '456',
+      employeeId: 'SJ',
+      email: undefined,
+      role: Role.EMPLOYEE,
+      name: 'SUREKHA JAGADISH',
+    });
+  });
+
   describe('forgot & reset password', () => {
     const userId = new Types.ObjectId();
 
-    it('returns generic message even when email is unknown (prevents enumeration)', async () => {
-      usersService.findByEmailForAuth.mockResolvedValue(null);
+    it('returns generic message even when email or ID is unknown (prevents enumeration)', async () => {
+      usersService.findByIdentifierForAuth.mockResolvedValue(null);
       const res = await authService.requestPasswordReset({ email: 'missing@test.com' });
-      expect(res.message).toContain('If an active account matches this email');
+      expect(res.message).toContain('If an active account matches this Employee ID or email');
       expect(resetRequestModel).not.toHaveBeenCalled();
     });
 
     it('creates a PENDING reset request for an active user', async () => {
-      usersService.findByEmailForAuth.mockResolvedValue({
+      usersService.findByIdentifierForAuth.mockResolvedValue({
         _id: userId,
+        employeeId: 'SJ',
         email: 'emp@test.com',
         isActive: true,
       });
-      await authService.requestPasswordReset({ email: 'EMP@test.com', note: 'Forgot' });
+      await authService.requestPasswordReset({ identifier: 'SJ', note: 'Forgot' });
       expect(resetRequestModel).toHaveBeenCalledWith(
         expect.objectContaining({
           userId,
+          employeeId: 'SJ',
           email: 'emp@test.com',
           note: 'Forgot',
           status: PasswordResetStatus.PENDING,
@@ -149,7 +179,7 @@ describe('AuthService', () => {
     });
 
     it('rejects expired reset code', async () => {
-      usersService.findByEmailForAuth.mockResolvedValue({
+      usersService.findByIdentifierForAuth.mockResolvedValue({
         _id: userId,
         email: 'emp@test.com',
         isActive: true,
@@ -172,8 +202,9 @@ describe('AuthService', () => {
     });
 
     it('resets password with valid reset code and marks request COMPLETED', async () => {
-      usersService.findByEmailForAuth.mockResolvedValue({
+      usersService.findByIdentifierForAuth.mockResolvedValue({
         _id: userId,
+        employeeId: 'SJ',
         email: 'emp@test.com',
         isActive: true,
       });

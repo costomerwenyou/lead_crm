@@ -6,9 +6,11 @@ import { toTelHref } from '../components/DirectCallButton';
 
 interface Employee {
   _id: string;
+  employeeId?: string;
   name: string;
-  email: string;
+  email?: string;
   phone?: string;
+  designation?: string;
   role: string;
   isActive: boolean;
 }
@@ -22,12 +24,20 @@ interface SchoolAllocation {
 
 interface ResetRequestItem {
   _id: string;
-  email: string;
+  employeeId?: string;
+  email?: string;
   note?: string;
   status: 'PENDING' | 'CODE_ISSUED';
   codeExpiresAt?: string;
   createdAt: string;
-  userId: { _id: string; name: string; email: string; role: string; isActive: boolean } | null;
+  userId: {
+    _id: string;
+    name: string;
+    employeeId?: string;
+    email?: string;
+    role: string;
+    isActive: boolean;
+  } | null;
 }
 
 interface EmployeesProps {
@@ -44,7 +54,9 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
 
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({
+    employeeId: '',
     name: '',
+    designation: '',
     email: '',
     phone: '',
     password: '',
@@ -63,7 +75,8 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
   const [issuedCodeInfo, setIssuedCodeInfo] = useState<{
     resetCode: string;
     expiresAt: string;
-    email: string;
+    employeeId?: string;
+    email?: string;
   } | null>(null);
   const [resetBusy, setResetBusy] = useState(false);
 
@@ -111,12 +124,25 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
       await apiFetch('/employees', token, {
         method: 'POST',
         body: JSON.stringify({
-          ...formData,
+          employeeId: formData.employeeId.trim().toUpperCase(),
+          name: formData.name.trim(),
+          designation: formData.designation.trim() || undefined,
+          email: formData.email.trim() || undefined,
           phone: formData.phone.trim() || undefined,
+          password: formData.password,
+          role: formData.role,
         }),
       });
       setShowForm(false);
-      setFormData({ name: '', email: '', phone: '', password: '', role: 'EMPLOYEE' });
+      setFormData({
+        employeeId: '',
+        name: '',
+        designation: '',
+        email: '',
+        phone: '',
+        password: '',
+        role: 'EMPLOYEE',
+      });
       toast.success('Employee created.');
       fetchEmployees();
     } catch (err: any) {
@@ -200,8 +226,10 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       if (
+        !(emp.employeeId ?? '').toLowerCase().includes(q) &&
         !emp.name.toLowerCase().includes(q) &&
-        !emp.email.toLowerCase().includes(q) &&
+        !(emp.designation ?? '').toLowerCase().includes(q) &&
+        !(emp.email ?? '').toLowerCase().includes(q) &&
         !(emp.phone ?? '').toLowerCase().includes(q)
       )
         return false;
@@ -228,7 +256,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
         <SearchFilterBar
           search={search}
           onSearchChange={setSearch}
-          placeholder="Search name, email, or phone..."
+          placeholder="Search ID, name, designation, email, or phone..."
           showFilters={showFilters}
           onToggleFilters={() => setShowFilters((v) => !v)}
           hasActiveFilters={roleFilter !== 'ALL' || statusFilter !== 'ALL'}
@@ -275,8 +303,19 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
           <div className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
             <form
               onSubmit={handleCreate}
-              className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5 items-end"
+              className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 items-end"
             >
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Employee ID</label>
+                <input
+                  required
+                  type="text"
+                  placeholder="e.g. SJ"
+                  className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm uppercase"
+                  value={formData.employeeId}
+                  onChange={(e) => setFormData({ ...formData, employeeId: e.target.value })}
+                />
+              </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700">Name</label>
                 <input
@@ -288,13 +327,15 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700">Email</label>
+                <label className="block text-sm font-medium text-slate-700">
+                  Designation (Optional)
+                </label>
                 <input
-                  required
-                  type="email"
+                  type="text"
+                  placeholder="e.g. DEPT. OF PHYSICS"
                   className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  value={formData.designation}
+                  onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
                 />
               </div>
               <div>
@@ -309,12 +350,25 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                 />
               </div>
               <div>
+                <label className="block text-sm font-medium text-slate-700">
+                  Email (Optional)
+                </label>
+                <input
+                  type="email"
+                  placeholder="name@weandyou.in"
+                  className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
+              </div>
+              <div>
                 <label className="block text-sm font-medium text-slate-700">Password</label>
                 <div className="relative mt-1">
                   <input
                     required
                     type={showCreatePwd ? 'text' : 'password'}
                     minLength={6}
+                    placeholder="e.g. SJ@123"
                     className="w-full rounded-md border border-slate-300 p-2 pr-14 text-sm"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
@@ -341,7 +395,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                   {role === 'SUPER_ADMIN' && <option value="SUPER_ADMIN">Super Admin</option>}
                 </select>
               </div>
-              <div className="md:col-span-2 lg:col-span-5">
+              <div>
                 <button
                   type="submit"
                   className="w-full rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
@@ -368,9 +422,11 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                 >
                   <div>
                     <span className="font-medium text-slate-900">
-                      {req.userId?.name ?? req.email}
+                      {req.userId?.name ?? req.employeeId ?? req.email}
                     </span>{' '}
-                    <span className="text-xs text-slate-500">({req.email})</span>
+                    <span className="text-xs text-slate-500">
+                      ({req.userId?.employeeId || req.employeeId || req.userId?.email || req.email})
+                    </span>
                     {req.note && <p className="text-xs text-slate-600">Note: {req.note}</p>}
                     <p className="text-[11px] text-slate-400">
                       Requested {new Date(req.createdAt).toLocaleString()} · Status:{' '}
@@ -384,6 +440,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                         onClick={() => {
                           openResetModal({
                             _id: req.userId!._id,
+                            employeeId: req.userId!.employeeId,
                             name: req.userId!.name,
                             email: req.userId!.email,
                             role: req.userId!.role,
@@ -414,10 +471,10 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
             <thead className="bg-slate-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500">
-                  Name
+                  ID
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500">
-                  Email
+                  Name
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500">
                   Phone
@@ -435,14 +492,26 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
               {filteredEmployees.map((emp) => (
-                <tr key={emp._id} className={selectedEmp?._id === emp._id ? 'bg-blue-50' : ''}>
+                <tr
+                  key={emp._id}
+                  onClick={() => openSchoolsPanel(emp)}
+                  className={`cursor-pointer transition-colors hover:bg-slate-50 ${
+                    selectedEmp?._id === emp._id ? 'bg-blue-50 hover:bg-blue-50' : ''
+                  }`}
+                >
+                  <td className="whitespace-nowrap px-6 py-4 font-mono text-sm font-semibold text-blue-700">
+                    {emp.employeeId || '—'}
+                  </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-slate-900">
-                    {emp.name}
+                    <div>{emp.name}</div>
+                    {emp.designation && (
+                      <div className="text-xs font-normal text-slate-400">{emp.designation}</div>
+                    )}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-500">
-                    {emp.email}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-500">
+                  <td
+                    onClick={(e) => e.stopPropagation()}
+                    className="whitespace-nowrap px-6 py-4 text-sm text-slate-500"
+                  >
                     {toTelHref(emp.phone) ? (
                       <a href={toTelHref(emp.phone)!} className="text-blue-600 hover:underline">
                         {emp.phone}
@@ -465,22 +534,16 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                       {emp.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm font-medium space-x-3">
+                  <td
+                    onClick={(e) => e.stopPropagation()}
+                    className="whitespace-nowrap px-6 py-4 text-sm font-medium space-x-3"
+                  >
                     <button
                       onClick={() => openSchoolsPanel(emp)}
                       className="text-blue-600 hover:text-blue-900"
                     >
                       Schools
                     </button>
-                    {(emp.role !== 'SUPER_ADMIN' || role === 'SUPER_ADMIN') && (
-                      <button
-                        type="button"
-                        onClick={() => openResetModal(emp)}
-                        className="text-amber-700 hover:text-amber-900"
-                      >
-                        Reset Password
-                      </button>
-                    )}
                     <button
                       onClick={() => toggleStatus(emp._id, emp.isActive)}
                       className={
@@ -506,52 +569,111 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
         </div>
       </div>
 
-      {/* Employee → Schools side panel */}
+      {/* Employee Details & Assigned Schools panel (modal on mobile, sticky side panel on desktop) */}
       {selectedEmp && (
-        <div className="w-full shrink-0 space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7rem)] lg:w-72 lg:overflow-y-auto">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-slate-800">{selectedEmp.name}</h3>
-            <button
-              onClick={() => setSelectedEmp(null)}
-              className="text-slate-400 hover:text-slate-600"
-            >
-              ✕
-            </button>
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedEmp(null);
+          }}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4 lg:static lg:inset-auto lg:z-auto lg:block lg:w-80 lg:shrink-0 lg:bg-transparent lg:p-0"
+        >
+          <div className="w-full max-w-md max-h-[85dvh] overflow-y-auto space-y-4 rounded-xl bg-white p-4 shadow-xl ring-1 ring-slate-200 lg:sticky lg:top-0 lg:max-w-none lg:max-h-[calc(100dvh-7rem)] lg:shadow-sm">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  {selectedEmp.employeeId && (
+                    <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-blue-700">
+                      {selectedEmp.employeeId}
+                    </span>
+                  )}
+                  <h3 className="font-semibold text-slate-900">{selectedEmp.name}</h3>
+                </div>
+                {selectedEmp.designation && (
+                  <p className="mt-0.5 text-xs text-slate-500">{selectedEmp.designation}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedEmp(null)}
+                aria-label="Close employee details"
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-500">Email</span>
+                <span className="truncate font-medium text-slate-800">
+                  {selectedEmp.email || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-500">Phone</span>
+                <span className="font-medium text-slate-800">
+                  {toTelHref(selectedEmp.phone) ? (
+                    <a href={toTelHref(selectedEmp.phone)!} className="text-blue-600 hover:underline">
+                      {selectedEmp.phone}
+                    </a>
+                  ) : (
+                    selectedEmp.phone || '—'
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-500">Role</span>
+                <span className="font-medium text-slate-800">{selectedEmp.role}</span>
+              </div>
+            </div>
+
+            {(selectedEmp.role !== 'SUPER_ADMIN' || role === 'SUPER_ADMIN') && (
+              <button
+                type="button"
+                onClick={() => openResetModal(selectedEmp)}
+                className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+              >
+                Reset Password
+              </button>
+            )}
+
+            <div className="space-y-2 pt-1">
+              <h4 className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                Assigned Schools
+              </h4>
+              {schoolsLoading ? (
+                <div className="text-sm text-slate-400">Loading…</div>
+              ) : empSchools.length === 0 ? (
+                <div className="text-sm text-slate-400">No schools assigned.</div>
+              ) : (
+                <ul className="space-y-2">
+                  {empSchools.map((a) => {
+                    const s = a.schoolId;
+                    return (
+                      <li key={a._id} className="rounded-md border border-slate-100 p-2 text-sm">
+                        {s ? (
+                          <>
+                            <div className="font-medium text-slate-800">
+                              {s.name}{' '}
+                              <span className="font-mono text-xs text-slate-400">{s.code}</span>
+                            </div>
+                            <div className="text-xs text-slate-500">{s.city ?? '—'}</div>
+                            <div className="mt-1 text-xs text-slate-400">
+                              Allocated {new Date(a.allocatedDate).toLocaleDateString()} ·{' '}
+                              {a.isActive ? 'Active' : 'Removed'}
+                              {!s.isActive && ' · School inactive'}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">School record unavailable</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </div>
-          <h4 className="text-xs font-medium uppercase tracking-wider text-slate-500">
-            Assigned Schools
-          </h4>
-          {schoolsLoading ? (
-            <div className="text-sm text-slate-400">Loading…</div>
-          ) : empSchools.length === 0 ? (
-            <div className="text-sm text-slate-400">No schools assigned.</div>
-          ) : (
-            <ul className="space-y-2">
-              {empSchools.map((a) => {
-                const s = a.schoolId;
-                return (
-                  <li key={a._id} className="rounded-md border border-slate-100 p-2 text-sm">
-                    {s ? (
-                      <>
-                        <div className="font-medium text-slate-800">
-                          {s.name}{' '}
-                          <span className="font-mono text-xs text-slate-400">{s.code}</span>
-                        </div>
-                        <div className="text-xs text-slate-500">{s.city ?? '—'}</div>
-                        <div className="mt-1 text-xs text-slate-400">
-                          Allocated {new Date(a.allocatedDate).toLocaleDateString()} ·{' '}
-                          {a.isActive ? 'Active' : 'Removed'}
-                          {!s.isActive && ' · School inactive'}
-                        </div>
-                      </>
-                    ) : (
-                      <span className="text-slate-400">School record unavailable</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
         </div>
       )}
 
@@ -571,7 +693,9 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                 <h3 className="text-base font-semibold text-slate-900">
                   Reset Password — {resetTarget.name}
                 </h3>
-                <p className="text-xs text-slate-500">{resetTarget.email}</p>
+                <p className="text-xs text-slate-500">
+                  {[resetTarget.employeeId, resetTarget.email].filter(Boolean).join(' · ') || '—'}
+                </p>
               </div>
               <button
                 type="button"

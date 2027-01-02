@@ -37,7 +37,7 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
   const [mode, setMode] = useState<AuthMode>('login');
 
   // Sign-in state
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -69,7 +69,7 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
       const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ identifier: identifier.trim(), password }),
       });
 
       const data = await res.json();
@@ -97,7 +97,7 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: email.trim(),
+          identifier: identifier.trim(),
           ...(resetNote.trim() ? { note: resetNote.trim() } : {}),
         }),
       });
@@ -137,7 +137,7 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: email.trim(),
+          identifier: identifier.trim(),
           code: resetCode.trim(),
           newPassword,
         }),
@@ -217,7 +217,7 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
               <div className="mb-6">
                 <h2 className="text-2xl font-bold text-slate-900">Welcome back</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Sign in with your workspace email and password.
+                  Sign in with your Employee ID and password.
                 </p>
               </div>
 
@@ -244,10 +244,10 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
                   <label
-                    htmlFor="login-email"
+                    htmlFor="login-identifier"
                     className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600"
                   >
-                    Email Address
+                    Employee ID
                   </label>
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
@@ -261,19 +261,19 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
                         <path
                           strokeLinecap="round"
                           strokeLinejoin="round"
-                          d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"
+                          d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
                         />
                       </svg>
                     </span>
                     <input
-                      id="login-email"
-                      type="email"
+                      id="login-identifier"
+                      type="text"
                       required
-                      autoComplete="email"
-                      placeholder="name@weandyou.in"
+                      autoComplete="username"
+                      placeholder="Enter Employee ID (e.g. SJ)"
                       className="w-full rounded-xl border border-slate-300 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
                     />
                   </div>
                 </div>
@@ -380,15 +380,15 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
               <form onSubmit={handleRequestReset} className="mt-5 space-y-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    Registered Email *
+                    Employee ID or Email *
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
-                    placeholder="name@weandyou.in"
+                    placeholder="e.g. SJ or name@weandyou.in"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
                   />
                 </div>
                 <div>
@@ -436,8 +436,8 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
               </button>
               <h2 className="text-2xl font-bold text-slate-900">Set new password</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Enter your email, the 6-digit reset code from your administrator, and your new
-                password.
+                Enter your Employee ID (or email), the 6-digit reset code from your administrator,
+                and your new password.
               </p>
 
               {error && (
@@ -452,15 +452,15 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
               <form onSubmit={handleResetPassword} className="mt-5 space-y-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    Email Address *
+                    Employee ID or Email *
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
-                    placeholder="name@weandyou.in"
+                    placeholder="e.g. SJ or name@weandyou.in"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
                   />
                 </div>
 

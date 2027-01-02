@@ -13,8 +13,11 @@ export class PasswordResetRequest extends Document {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   userId!: Types.ObjectId;
 
-  @Prop({ required: true, lowercase: true, trim: true })
-  email!: string;
+  @Prop({ uppercase: true, trim: true })
+  employeeId?: string;
+
+  @Prop({ lowercase: true, trim: true })
+  email?: string;
 
   @Prop({ trim: true, maxlength: 300 })
   note?: string;
