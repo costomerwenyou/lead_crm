@@ -24,6 +24,7 @@ import {
   assertEmployeeCanMutate,
   buildEmployeeHistoryQuery,
   buildSecondRequestHistoryQuery,
+  buildSharedAccessQuery,
   getActiveSchoolIdSet,
   isDocReadOnly,
   withReadOnlyFlag,
@@ -137,7 +138,14 @@ export class ApplicationsService {
   ) {
     const query: any = {};
     if (!isManager(user)) {
-      Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: uid(user),
+          allocationModel: this.allocationModel,
+          hasDirectSchoolId: true,
+        }),
+      );
     } else if (params.employeeId) {
       if (!Types.ObjectId.isValid(params.employeeId))
         throw new BadRequestException('Invalid employeeId');
@@ -180,7 +188,16 @@ export class ApplicationsService {
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: uid(user),
+          allocationModel: this.allocationModel,
+          hasDirectSchoolId: true,
+        }),
+      );
+    }
     const app = await this.appModel
       .findOne(query)
       .populate({
@@ -245,7 +262,16 @@ export class ApplicationsService {
   async update(id: string, dto: UpdateApplicationDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: uid(user),
+          allocationModel: this.allocationModel,
+          hasDirectSchoolId: true,
+        }),
+      );
+    }
     const app = await this.appModel.findOne(query).exec();
     if (!app) throw new NotFoundException('Application not found');
     await assertEmployeeCanMutate({
@@ -314,7 +340,16 @@ export class ApplicationsService {
   async recordPayment(id: string, dto: RecordPaymentDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: uid(user),
+          allocationModel: this.allocationModel,
+          hasDirectSchoolId: true,
+        }),
+      );
+    }
     const app = await this.appModel.findOne(query).exec();
     if (!app) throw new NotFoundException('Application not found');
     await assertEmployeeCanMutate({

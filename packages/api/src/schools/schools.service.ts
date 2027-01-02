@@ -86,27 +86,21 @@ export class SchoolsService implements OnModuleInit {
       // Offline/unit-test environment
     }
 
-    // Safe migration: ensure at most one active allocation per school before unique index enforcement
+    // Safe migration: drop legacy 1-to-1 unique index on (schoolId, isActive) so multiple/all employees can share a school
     try {
-      if (typeof this.allocationModel.aggregate === 'function') {
-        const dupes = await this.allocationModel
-          .aggregate([
-            { $match: { isActive: true } },
-            { $sort: { allocatedDate: -1 } },
-            { $group: { _id: '$schoolId', ids: { $push: '$_id' }, count: { $sum: 1 } } },
-            { $match: { count: { $gt: 1 } } },
-          ])
-          .exec();
-        for (const d of dupes) {
-          const [, ...staleIds] = d.ids;
-          if (staleIds.length > 0) {
-            await this.allocationModel
-              .updateMany(
-                { _id: { $in: staleIds } },
-                { $set: { isActive: false, deallocatedDate: new Date() } },
-              )
-              .exec();
-          }
+      if (this.allocationModel.collection?.indexes) {
+        const allocIndexes = await this.allocationModel.collection.indexes();
+        const legacyUniqueIdx = allocIndexes.find(
+          (idx) =>
+            idx.unique &&
+            idx.key &&
+            idx.key.schoolId === 1 &&
+            idx.key.isActive === 1 &&
+            !('employeeId' in idx.key),
+        );
+        if (legacyUniqueIdx?.name) {
+          await this.allocationModel.collection.dropIndex(legacyUniqueIdx.name);
+          this.logger.log('Dropped legacy single-employee SchoolAllocation unique index');
         }
         await this.allocationModel.syncIndexes();
       }
@@ -168,29 +162,37 @@ export class SchoolsService implements OnModuleInit {
       ids.length > 0
         ? await this.allocationModel
             .find({ schoolId: { $in: ids }, isActive: true })
-            .populate('employeeId', 'name email role isActive')
+            .populate('employeeId', 'name employeeId designation email role isActive')
+            .sort({ allocatedDate: -1 })
             .exec()
         : [];
 
-    const allocBySchool = new Map<string, any>();
+    const allocsBySchool = new Map<string, any[]>();
     for (const a of activeAllocs) {
-      allocBySchool.set((a.schoolId as Types.ObjectId).toString(), a);
+      const key = (a.schoolId as Types.ObjectId).toString();
+      const list = allocsBySchool.get(key) ?? [];
+      list.push(a);
+      allocsBySchool.set(key, list);
     }
 
     const data = docs.map((doc) => {
       const hydrated = hydrateSchool(doc);
-      const alloc = allocBySchool.get((doc._id as Types.ObjectId).toString());
+      const schoolAllocs = allocsBySchool.get((doc._id as Types.ObjectId).toString()) ?? [];
+      const assignedEmployees = schoolAllocs
+        .filter((a) => a.employeeId)
+        .map((a) => ({
+          _id: a.employeeId._id,
+          employeeId: a.employeeId.employeeId,
+          name: a.employeeId.name,
+          designation: a.employeeId.designation,
+          email: a.employeeId.email,
+          isActive: a.employeeId.isActive,
+          allocatedDate: a.allocatedDate,
+        }));
       return {
         ...hydrated,
-        assignedEmployee: alloc?.employeeId
-          ? {
-              _id: alloc.employeeId._id,
-              name: alloc.employeeId.name,
-              email: alloc.employeeId.email,
-              isActive: alloc.employeeId.isActive,
-              allocatedDate: alloc.allocatedDate,
-            }
-          : null,
+        assignedEmployees,
+        assignedEmployee: assignedEmployees[0] ?? null,
       };
     });
 
@@ -210,29 +212,34 @@ export class SchoolsService implements OnModuleInit {
     const [allocations, leadsCount, applicationsCount] = await Promise.all([
       this.allocationModel
         .find({ schoolId: schoolOid })
-        .populate('employeeId', 'name email role isActive')
-        .populate('allocatedBy', 'name email')
-        .populate('transferredToEmployeeId', 'name email')
+        .populate('employeeId', 'name employeeId designation email role isActive')
+        .populate('allocatedBy', 'name employeeId email')
+        .populate('transferredToEmployeeId', 'name employeeId email')
         .sort({ allocatedDate: -1 })
         .exec(),
       this.leadModel.countDocuments({ schoolId: schoolOid, isActive: true }).exec(),
       this.applicationModel.countDocuments({ schoolId: schoolOid }).exec(),
     ]);
 
-    const activeAlloc = allocations.find((a) => a.isActive) ?? null;
-    const emp = activeAlloc?.employeeId as any;
+    const assignedEmployees = allocations
+      .filter((a) => a.isActive && a.employeeId)
+      .map((a) => {
+        const emp = a.employeeId as any;
+        return {
+          _id: emp._id,
+          employeeId: emp.employeeId,
+          name: emp.name,
+          designation: emp.designation,
+          email: emp.email,
+          isActive: emp.isActive,
+          allocatedDate: a.allocatedDate,
+        };
+      });
 
     return {
       ...hydrateSchool(school),
-      assignedEmployee: emp
-        ? {
-            _id: emp._id,
-            name: emp.name,
-            email: emp.email,
-            isActive: emp.isActive,
-            allocatedDate: activeAlloc!.allocatedDate,
-          }
-        : null,
+      assignedEmployees,
+      assignedEmployee: assignedEmployees[0] ?? null,
       allocations,
       stats: {
         leadsCount,
@@ -265,16 +272,22 @@ export class SchoolsService implements OnModuleInit {
     }
   }
 
-  // ── Single-Employee Allocation & Data Transfer ──────────────────────────────
+  // ── Multi-Employee Allocation & Data Transfer ──────────────────────────────
 
   private async transferModelRecords(
     model: Model<any>,
     filter: Record<string, any>,
     employeeField: string,
     newEmployeeOid: Types.ObjectId,
+    onlyFromEmployeeOid?: Types.ObjectId,
   ): Promise<number> {
     const docs = await model
-      .find({ ...filter, [employeeField]: { $ne: newEmployeeOid } })
+      .find({
+        ...filter,
+        ...(onlyFromEmployeeOid
+          ? { [employeeField]: onlyFromEmployeeOid }
+          : { [employeeField]: { $ne: newEmployeeOid } }),
+      })
       .select(`_id ${employeeField}`)
       .lean()
       .exec();
@@ -312,9 +325,10 @@ export class SchoolsService implements OnModuleInit {
    * to the newly assigned employee, while preserving `previousEmployeeIds` so old
    * employees retain read-only visibility of the data they made.
    */
-  async transferSchoolData(schoolId: string, newEmployeeId: string) {
+  async transferSchoolData(schoolId: string, newEmployeeId: string, fromEmployeeId?: string) {
     const schoolOid = new Types.ObjectId(schoolId);
     const newEmpOid = new Types.ObjectId(newEmployeeId);
+    const fromEmpOid = fromEmployeeId ? new Types.ObjectId(fromEmployeeId) : undefined;
 
     const leads = await this.leadModel.find({ schoolId: schoolOid }).select('_id').lean().exec();
     const leadIds = leads.map((l) => l._id as Types.ObjectId);
@@ -324,22 +338,47 @@ export class SchoolsService implements OnModuleInit {
     const [followUps, meetings, homeVisits, collegeVisits, applications, secondRequests] =
       await Promise.all([
         leadFilter
-          ? this.transferModelRecords(this.followUpModel, leadFilter, 'employeeId', newEmpOid)
+          ? this.transferModelRecords(
+              this.followUpModel,
+              leadFilter,
+              'employeeId',
+              newEmpOid,
+              fromEmpOid,
+            )
           : 0,
         leadFilter
-          ? this.transferModelRecords(this.meetingModel, leadFilter, 'employeeId', newEmpOid)
+          ? this.transferModelRecords(
+              this.meetingModel,
+              leadFilter,
+              'employeeId',
+              newEmpOid,
+              fromEmpOid,
+            )
           : 0,
         leadFilter
-          ? this.transferModelRecords(this.homeVisitModel, leadFilter, 'employeeId', newEmpOid)
+          ? this.transferModelRecords(
+              this.homeVisitModel,
+              leadFilter,
+              'employeeId',
+              newEmpOid,
+              fromEmpOid,
+            )
           : 0,
         leadFilter
-          ? this.transferModelRecords(this.collegeVisitModel, leadFilter, 'employeeId', newEmpOid)
+          ? this.transferModelRecords(
+              this.collegeVisitModel,
+              leadFilter,
+              'employeeId',
+              newEmpOid,
+              fromEmpOid,
+            )
           : 0,
         this.transferModelRecords(
           this.applicationModel,
           leadFilter ? { $or: [{ schoolId: schoolOid }, leadFilter] } : { schoolId: schoolOid },
           'employeeId',
           newEmpOid,
+          fromEmpOid,
         ),
         leadFilter
           ? this.transferModelRecords(
@@ -347,6 +386,7 @@ export class SchoolsService implements OnModuleInit {
               { ...leadFilter, status: SecondRequestStatus.PENDING },
               'requestedBy',
               newEmpOid,
+              fromEmpOid,
             )
           : 0,
       ]);
@@ -369,42 +409,102 @@ export class SchoolsService implements OnModuleInit {
     const schoolOid = new Types.ObjectId(schoolId);
     const newEmpOid = new Types.ObjectId(employeeId);
 
-    const activeAlloc = await this.allocationModel
-      .findOne({ schoolId: schoolOid, isActive: true })
+    const existing = await this.allocationModel
+      .findOne({ schoolId: schoolOid, employeeId: newEmpOid, isActive: true })
       .exec();
 
-    if (activeAlloc && activeAlloc.employeeId.toString() === employeeId) {
+    if (existing) {
       throw new ConflictException('Employee already actively allocated to this school');
     }
 
-    // 1-to-1 per school: deactivate any existing active allocation before creating the new one
-    if (activeAlloc) {
-      await this.allocationModel
-        .updateMany(
-          { schoolId: schoolOid, isActive: true },
-          {
-            $set: {
-              isActive: false,
-              deallocatedDate: new Date(),
-              transferredToEmployeeId: newEmpOid,
-            },
-          },
-        )
-        .exec();
-    }
-
-    const newAlloc = await new this.allocationModel({
+    return new this.allocationModel({
       schoolId: schoolOid,
       employeeId: newEmpOid,
       allocatedBy: new Types.ObjectId(allocatedById),
       allocatedDate: new Date(),
       isActive: true,
     }).save();
+  }
 
-    // Transfer all existing school data & statuses to the new employee
-    await this.transferSchoolData(schoolId, employeeId);
+  async allocateAll(
+    schoolId: string,
+    employeeIds: string[],
+    allocatedById: string,
+  ): Promise<{ assignedCount: number; alreadyAssignedCount: number; totalActiveOnSchool: number }> {
+    const schoolOid = new Types.ObjectId(schoolId);
+    const allocatedByOid = new Types.ObjectId(allocatedById);
 
-    return newAlloc;
+    const activeAllocs = await this.allocationModel
+      .find({ schoolId: schoolOid, isActive: true })
+      .select('employeeId')
+      .lean()
+      .exec();
+
+    const activeSet = new Set(activeAllocs.map((a) => (a.employeeId as Types.ObjectId).toString()));
+    const toAssign = Array.from(new Set(employeeIds)).filter((id) => !activeSet.has(id));
+    const alreadyAssignedCount = employeeIds.length - toAssign.length;
+
+    const now = new Date();
+    for (const empId of toAssign) {
+      await new this.allocationModel({
+        schoolId: schoolOid,
+        employeeId: new Types.ObjectId(empId),
+        allocatedBy: allocatedByOid,
+        allocatedDate: now,
+        isActive: true,
+      }).save();
+    }
+
+    return {
+      assignedCount: toAssign.length,
+      alreadyAssignedCount,
+      totalActiveOnSchool: activeSet.size + toAssign.length,
+    };
+  }
+
+  async reassignEmployee(
+    schoolId: string,
+    fromEmployeeId: string,
+    toEmployeeId: string,
+    allocatedById: string,
+  ): Promise<{ message: string }> {
+    const schoolOid = new Types.ObjectId(schoolId);
+    const fromEmpOid = new Types.ObjectId(fromEmployeeId);
+    const toEmpOid = new Types.ObjectId(toEmployeeId);
+
+    if (fromEmployeeId === toEmployeeId) {
+      throw new ConflictException('Source and target employees must be different');
+    }
+
+    await this.allocationModel
+      .updateMany(
+        { schoolId: schoolOid, employeeId: fromEmpOid, isActive: true },
+        {
+          $set: {
+            isActive: false,
+            deallocatedDate: new Date(),
+            transferredToEmployeeId: toEmpOid,
+          },
+        },
+      )
+      .exec();
+
+    const existingTarget = await this.allocationModel
+      .findOne({ schoolId: schoolOid, employeeId: toEmpOid, isActive: true })
+      .exec();
+
+    if (!existingTarget) {
+      await new this.allocationModel({
+        schoolId: schoolOid,
+        employeeId: toEmpOid,
+        allocatedBy: new Types.ObjectId(allocatedById),
+        allocatedDate: new Date(),
+        isActive: true,
+      }).save();
+    }
+
+    await this.transferSchoolData(schoolId, toEmployeeId, fromEmployeeId);
+    return { message: 'School assignment transferred successfully' };
   }
 
   async removeAllocation(schoolId: string, employeeId: string): Promise<void> {

@@ -17,7 +17,7 @@ import { UpdateHomeVisitDto } from './dto/update-home-visit.dto';
 import { HomeVisit, HomeVisitStatus } from './schemas/home-visit.schema';
 import {
   assertEmployeeCanMutate,
-  buildEmployeeHistoryQuery,
+  buildSharedAccessQuery,
   getActiveSchoolIdSet,
   isDocReadOnly,
   withReadOnlyFlag,
@@ -109,7 +109,14 @@ export class HomeVisitsService {
         query.employeeId = new Types.ObjectId(params.employeeId);
       }
     } else {
-      Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.userId(user),
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
     }
 
     if (params.status) {
@@ -197,7 +204,16 @@ export class HomeVisitsService {
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid home visit ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.userId(user),
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
+    }
     const visit = await this.homeVisitModel
       .findOne(query)
       .populate({
@@ -220,7 +236,16 @@ export class HomeVisitsService {
   async update(id: string, dto: UpdateHomeVisitDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid home visit ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.userId(user),
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
+    }
     const visit = await this.homeVisitModel.findOne(query).exec();
     if (!visit) throw new NotFoundException('Home visit not found');
     await assertEmployeeCanMutate({

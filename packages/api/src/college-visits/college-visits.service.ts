@@ -17,7 +17,7 @@ import { UpdateCollegeVisitDto } from './dto/update-college-visit.dto';
 import { CollegeVisit, CollegeVisitStatus } from './schemas/college-visit.schema';
 import {
   assertEmployeeCanMutate,
-  buildEmployeeHistoryQuery,
+  buildSharedAccessQuery,
   getActiveSchoolIdSet,
   isDocReadOnly,
   withReadOnlyFlag,
@@ -103,8 +103,16 @@ export class CollegeVisitsService {
 
   private async queryFor(filters: CollegeVisitFilters, user: User) {
     const query: any = {};
-    if (!manager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
-    else if (filters.employeeId) {
+    if (!manager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.userId(user),
+          allocationModel: this.allocations,
+          leadModel: this.leads,
+        }),
+      );
+    } else if (filters.employeeId) {
       if (!Types.ObjectId.isValid(filters.employeeId))
         throw new BadRequestException('Invalid employeeId');
       query.employeeId = new Types.ObjectId(filters.employeeId);
@@ -186,7 +194,16 @@ export class CollegeVisitsService {
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid college visit ID');
     const query: any = { _id: id };
-    if (!manager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
+    if (!manager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.userId(user),
+          allocationModel: this.allocations,
+          leadModel: this.leads,
+        }),
+      );
+    }
     const visit = await this.visits
       .findOne(query)
       .populate({
@@ -209,7 +226,16 @@ export class CollegeVisitsService {
   async update(id: string, dto: UpdateCollegeVisitDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid college visit ID');
     const query: any = { _id: id };
-    if (!manager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
+    if (!manager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.userId(user),
+          allocationModel: this.allocations,
+          leadModel: this.leads,
+        }),
+      );
+    }
     const visit = await this.visits.findOne(query).exec();
     if (!visit) throw new NotFoundException('College visit not found');
     await assertEmployeeCanMutate({

@@ -115,14 +115,34 @@ describe('SchoolsService', () => {
     await expect(service.allocate(SCHOOL_ID, EMP_1, ADMIN_ID)).rejects.toThrow(ConflictException);
   });
 
-  it('reassigns school from employee 1 to employee 2 and transfers all data with previousEmployeeIds preserved', async () => {
+  it('allows assigning a second employee to the same school without deactivating the first', async () => {
     allocationModel.findOne.mockReturnValue({
-      exec: jest.fn().mockResolvedValue({
-        _id: new Types.ObjectId(),
-        schoolId: new Types.ObjectId(SCHOOL_ID),
-        employeeId: new Types.ObjectId(EMP_1),
-        isActive: true,
-      }),
+      exec: jest.fn().mockResolvedValue(null),
+    });
+
+    const result = await service.allocate(SCHOOL_ID, EMP_2, ADMIN_ID);
+    expect(result.employeeId.toString()).toBe(EMP_2);
+    expect(allocationModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('assigns all active employees to a school while skipping already-assigned employees', async () => {
+    allocationModel.find.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([{ employeeId: new Types.ObjectId(EMP_1) }]),
+    });
+
+    const res = await service.allocateAll(SCHOOL_ID, [EMP_1, EMP_2], ADMIN_ID);
+    expect(res).toEqual({
+      assignedCount: 1,
+      alreadyAssignedCount: 1,
+      totalActiveOnSchool: 2,
+    });
+  });
+
+  it('reassignEmployee transfers data from employee 1 to employee 2 with previousEmployeeIds preserved', async () => {
+    allocationModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(null),
     });
 
     leadModel.find.mockReturnValue({
@@ -145,12 +165,15 @@ describe('SchoolsService', () => {
       exec: jest.fn().mockResolvedValue([{ _id: appId, employeeId: new Types.ObjectId(EMP_1) }]),
     });
 
-    const result = await service.allocate(SCHOOL_ID, EMP_2, ADMIN_ID);
-    expect(result.employeeId.toString()).toBe(EMP_2);
+    await service.reassignEmployee(SCHOOL_ID, EMP_1, EMP_2, ADMIN_ID);
 
-    // Deactivated previous active allocation with transferredToEmployeeId
+    // Deactivated EMP_1 allocation with transferredToEmployeeId
     expect(allocationModel.updateMany).toHaveBeenCalledWith(
-      { schoolId: new Types.ObjectId(SCHOOL_ID), isActive: true },
+      {
+        schoolId: new Types.ObjectId(SCHOOL_ID),
+        employeeId: new Types.ObjectId(EMP_1),
+        isActive: true,
+      },
       expect.objectContaining({
         $set: expect.objectContaining({
           isActive: false,

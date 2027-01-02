@@ -177,6 +177,7 @@ describe('HomeVisitsService', () => {
   });
 
   it('rejects updates from old employee on transferred visit with ForbiddenException', async () => {
+    allocationModel.exists.mockResolvedValueOnce(null);
     homeVisitModel.findOne = jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue({
         _id: VISIT_ID,
@@ -189,6 +190,23 @@ describe('HomeVisitsService', () => {
     await expect(service.update(VISIT_ID, { notes: 'Changed' }, EMPLOYEE)).rejects.toThrow(
       ForbiddenException,
     );
+  });
+
+  it('allows updates from co-assigned employee when sharing the same school', async () => {
+    allocationModel.exists.mockResolvedValueOnce({ _id: 'active-alloc' });
+    homeVisitModel.findOne = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: VISIT_ID,
+        leadId: LEAD_ID,
+        employeeId: OTHER_EMPLOYEE_ID,
+        status: HomeVisitStatus.SCHEDULED,
+      }),
+    });
+    const updated = { populate: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue({ _id: VISIT_ID, notes: 'Updated by teammate' }) };
+    homeVisitModel.findByIdAndUpdate = jest.fn().mockReturnValue(updated);
+
+    const res = await service.update(VISIT_ID, { notes: 'Updated by teammate' }, EMPLOYEE);
+    expect(res).toMatchObject({ _id: VISIT_ID, notes: 'Updated by teammate' });
   });
 
   it('allows admins to filter team visits by employee and school', async () => {

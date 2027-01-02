@@ -88,4 +88,8 @@ export class UsersService implements OnModuleInit {
     const count = await this.userModel.countDocuments({ role: 'SUPER_ADMIN' }).exec();
     return count > 0;
   }
+
+  async findAllActiveEmployees(): Promise<User[]> {
+    return this.userModel.find({ isActive: true, role: 'EMPLOYEE' }).exec();
+  }
 }

@@ -22,6 +22,8 @@ const mockSchoolsService = () => ({
   getDetails: jest.fn(),
   update: jest.fn(),
   allocate: jest.fn(),
+  allocateAll: jest.fn(),
+  reassignEmployee: jest.fn(),
   removeAllocation: jest.fn(),
   getSchoolEmployees: jest.fn(),
   getEmployeeSchools: jest.fn(),
@@ -29,6 +31,7 @@ const mockSchoolsService = () => ({
 
 const mockUsersService = () => ({
   findById: jest.fn(),
+  findAllActiveEmployees: jest.fn(),
 });
 
 async function buildModule() {
@@ -199,5 +202,19 @@ describe('SchoolsController', () => {
     schoolsService.getSchoolEmployees.mockResolvedValue([{ _id: 'alloc1' }]);
     const result = await controller.getSchoolEmployees(validSchoolId);
     expect(result).toHaveLength(1);
+  });
+
+  it('allocates all active employees to a school', async () => {
+    schoolsService.findById.mockResolvedValue({ isActive: true });
+    usersService.findAllActiveEmployees.mockResolvedValue([{ _id: validEmpId }]);
+    schoolsService.allocateAll.mockResolvedValue({
+      assignedCount: 1,
+      alreadyAssignedCount: 0,
+      totalActiveOnSchool: 1,
+    });
+
+    const res = await controller.allocateAll(validSchoolId, ADMIN_USER as any);
+    expect(schoolsService.allocateAll).toHaveBeenCalledWith(validSchoolId, [validEmpId], 'adminId');
+    expect(res).toEqual({ assignedCount: 1, alreadyAssignedCount: 0, totalActiveOnSchool: 1 });
   });
 });

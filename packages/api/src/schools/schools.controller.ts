@@ -88,6 +88,59 @@ export class SchoolsController {
 
   // ── Allocation ──────────────────────────────────────────────────────────────
 
+  @Post(':schoolId/assign-all')
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+  async allocateAll(@Param('schoolId') schoolId: string, @CurrentUser() currentUser: User) {
+    if (!isValidObjectId(schoolId)) throw new BadRequestException('Invalid school ID');
+
+    const school = await this.schoolsService.findById(schoolId);
+    if (!school.isActive) throw new ForbiddenException('Cannot allocate to an inactive school');
+
+    const activeEmployees =
+      typeof (this.usersService as any).findAllActiveEmployees === 'function'
+        ? await this.usersService.findAllActiveEmployees()
+        : (await this.usersService.findAll(0, 500)).data.filter(
+            (u) => u.isActive && u.role === Role.EMPLOYEE,
+          );
+
+    const employeeIds = activeEmployees.map((e) => (e as any)._id.toString());
+    return this.schoolsService.allocateAll(
+      schoolId,
+      employeeIds,
+      (currentUser as any)._id.toString(),
+    );
+  }
+
+  @Post(':schoolId/reassign')
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+  async reassign(
+    @Param('schoolId') schoolId: string,
+    @Body() body: { fromEmployeeId: string; toEmployeeId: string },
+    @CurrentUser() currentUser: User,
+  ) {
+    if (!isValidObjectId(schoolId)) throw new BadRequestException('Invalid school ID');
+    if (!isValidObjectId(body?.fromEmployeeId) || !isValidObjectId(body?.toEmployeeId)) {
+      throw new BadRequestException('Invalid employee ID');
+    }
+
+    const [school, targetEmp] = await Promise.all([
+      this.schoolsService.findById(schoolId),
+      this.usersService.findById(body.toEmployeeId),
+    ]);
+    if (!school.isActive) throw new ForbiddenException('Cannot allocate to an inactive school');
+    if (!targetEmp) throw new BadRequestException('Target employee not found');
+    if (!targetEmp.isActive) throw new ForbiddenException('Cannot allocate an inactive employee');
+
+    return this.schoolsService.reassignEmployee(
+      schoolId,
+      body.fromEmployeeId,
+      body.toEmployeeId,
+      (currentUser as any)._id.toString(),
+    );
+  }
+
   @Post(':schoolId/employees/:employeeId')
   @UseGuards(RolesGuard)
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)

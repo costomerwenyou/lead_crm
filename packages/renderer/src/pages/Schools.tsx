@@ -11,8 +11,10 @@ interface ContactPerson {
 
 interface AssignedEmployee {
   _id: string;
+  employeeId?: string;
   name: string;
-  email: string;
+  designation?: string;
+  email?: string;
   isActive?: boolean;
   allocatedDate?: string;
 }
@@ -28,6 +30,7 @@ interface School {
   contactPhone?: string;
   isActive: boolean;
   assignedEmployee?: AssignedEmployee | null;
+  assignedEmployees?: AssignedEmployee[];
 }
 
 interface Allocation {
@@ -35,8 +38,15 @@ interface Allocation {
   allocatedDate: string;
   deallocatedDate?: string;
   isActive: boolean;
-  employeeId: { _id: string; name: string; email: string; role: string; isActive: boolean } | null;
-  transferredToEmployeeId?: { _id: string; name: string; email: string } | null;
+  employeeId: {
+    _id: string;
+    employeeId?: string;
+    name: string;
+    email?: string;
+    role: string;
+    isActive: boolean;
+  } | null;
+  transferredToEmployeeId?: { _id: string; employeeId?: string; name: string; email?: string } | null;
 }
 
 interface SchoolDetails extends School {
@@ -49,8 +59,10 @@ interface SchoolDetails extends School {
 
 interface Employee {
   _id: string;
+  employeeId?: string;
   name: string;
-  email: string;
+  designation?: string;
+  email?: string;
   role?: string;
   isActive: boolean;
 }
@@ -280,21 +292,13 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
   const handleAssignOrChange = async () => {
     if (!selectedEmpId || !schoolDetails) return;
     const newEmp = allEmp.find((e) => e._id === selectedEmpId);
-    const currentEmp = schoolDetails.assignedEmployee;
+    const assignedList =
+      schoolDetails.assignedEmployees ??
+      (schoolDetails.assignedEmployee ? [schoolDetails.assignedEmployee] : []);
 
-    if (currentEmp && currentEmp._id === selectedEmpId) {
+    if (assignedList.some((e) => e._id === selectedEmpId)) {
       toast.info('This employee is already assigned to this school.');
       return;
-    }
-
-    if (currentEmp) {
-      const ok = await confirmDialog({
-        title: 'Change Assigned Employee',
-        message: `Change assigned employee from ${currentEmp.name} to ${newEmp?.name ?? 'selected employee'}? All leads, follow-ups, meetings, home visits, school visits, and applications for this school will transfer to ${newEmp?.name ?? 'the new employee'} with their updated statuses. ${currentEmp.name} will retain read-only access to the records they made.`,
-        confirmLabel: 'Transfer & Assign',
-        tone: 'primary',
-      });
-      if (!ok) return;
     }
 
     setAssigning(true);
@@ -303,14 +307,36 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
         method: 'POST',
       });
       setSelectedEmpId('');
-      toast.success(
-        currentEmp
-          ? `School transferred to ${newEmp?.name ?? 'new employee'} with all updated data.`
-          : `Assigned ${newEmp?.name ?? 'employee'} to school.`,
-      );
+      toast.success(`Assigned ${newEmp?.name ?? 'employee'} to ${schoolDetails.name}.`);
       await Promise.all([fetchSchools(), openDetails(schoolDetails)]);
     } catch (e: any) {
       toast.error(e.message ?? 'Failed to assign employee');
+    } finally {
+      setAssigning(false);
+    }
+  };
+
+  const handleAssignAll = async () => {
+    if (!schoolDetails) return;
+    const ok = await confirmDialog({
+      title: 'Assign to All Employees',
+      message: `Assign "${schoolDetails.name}" to all active employees? Every assigned employee will be able to view and update leads, calls, follow-ups, visits, and applications for this school.`,
+      confirmLabel: 'Assign All Employees',
+      tone: 'primary',
+    });
+    if (!ok) return;
+
+    setAssigning(true);
+    try {
+      const res = await apiFetch(`/schools/${schoolDetails._id}/assign-all`, token, {
+        method: 'POST',
+      });
+      toast.success(
+        `Assigned to ${res.assignedCount ?? 0} new employee(s) (${res.totalActiveOnSchool ?? 0} active total).`,
+      );
+      await Promise.all([fetchSchools(), openDetails(schoolDetails)]);
+    } catch (e: any) {
+      toast.error(e.message ?? 'Failed to assign all employees');
     } finally {
       setAssigning(false);
     }
@@ -354,7 +380,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
           <div>
             <h2 className="text-xl font-semibold text-slate-800">Schools</h2>
             <p className="text-xs text-slate-500">
-              Click any school to view complete details and manage single-employee assignment.
+              Click any school to view complete details and manage assigned employees.
             </p>
           </div>
           {canManage && (
@@ -559,11 +585,16 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
                   .filter((s) => {
                     if (statusFilter === 'ACTIVE' && !s.isActive) return false;
                     if (statusFilter === 'INACTIVE' && s.isActive) return false;
-                    if (assignmentFilter === 'ASSIGNED' && !s.assignedEmployee) return false;
-                    if (assignmentFilter === 'UNASSIGNED' && s.assignedEmployee) return false;
+                    const assignedCount =
+                      s.assignedEmployees?.length ?? (s.assignedEmployee ? 1 : 0);
+                    if (assignmentFilter === 'ASSIGNED' && assignedCount === 0) return false;
+                    if (assignmentFilter === 'UNASSIGNED' && assignedCount > 0) return false;
                     return true;
                   })
-                  .map((s) => (
+                  .map((s) => {
+                    const assignedList =
+                      s.assignedEmployees ?? (s.assignedEmployee ? [s.assignedEmployee] : []);
+                    return (
                   <tr
                     key={s._id}
                     onClick={() => void openDetails(s)}
@@ -577,9 +608,11 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
                         <span className="font-medium text-blue-700 hover:underline">{s.name}</span>
                         {!s.isActive && badge(false)}
                       </div>
-                      {s.assignedEmployee && (
+                      {assignedList.length > 0 && (
                         <div className="mt-0.5 text-xs text-slate-500">
-                          Assigned: {s.assignedEmployee.name}
+                          {assignedList.length === 1
+                            ? `Assigned: ${assignedList[0].name}`
+                            : `Assigned: ${assignedList.length} employees`}
                         </div>
                       )}
                     </td>
@@ -594,7 +627,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
                         onClick={() => void openDetails(s)}
                         className="text-blue-600 hover:text-blue-900"
                       >
-                        {canManage ? (s.assignedEmployee ? 'Change Employee' : 'Assign') : 'Details'}
+                        {canManage ? 'Assign Employees' : 'Details'}
                       </button>
                       {canManage && (
                         <button
@@ -620,7 +653,8 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
                       )}
                     </td>
                   </tr>
-                ))}
+                    );
+                  })}
                 {schools.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
@@ -761,96 +795,111 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
                 )}
               </div>
 
-              {/* Assigned Employee (1 school = 1 employee) */}
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Assigned Employee (1 per School)
-                </h4>
-                {schoolDetails.assignedEmployee ? (
-                  <div className="rounded-md border border-blue-100 bg-blue-50/50 p-3 text-sm">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-semibold text-slate-900">
-                          {schoolDetails.assignedEmployee.name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {schoolDetails.assignedEmployee.email}
-                        </div>
-                        {schoolDetails.assignedEmployee.allocatedDate && (
-                          <div className="mt-1 text-xs text-slate-500">
-                            Assigned{' '}
-                            {new Date(
-                              schoolDetails.assignedEmployee.allocatedDate,
-                            ).toLocaleDateString()}
-                          </div>
-                        )}
-                      </div>
-                      {canManage && (
+              {/* Assigned Employees (Shared Access) */}
+              {(() => {
+                const assignedList =
+                  schoolDetails.assignedEmployees ??
+                  (schoolDetails.assignedEmployee ? [schoolDetails.assignedEmployee] : []);
+                const assignedIds = new Set(assignedList.map((e) => e._id));
+                const unassignedEmployees = allEmp.filter((e) => !assignedIds.has(e._id));
+
+                return (
+                  <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Assigned Employees ({assignedList.length})
+                      </h4>
+                      {canManage && schoolDetails.isActive && unassignedEmployees.length > 0 && (
                         <button
                           type="button"
-                          onClick={() =>
-                            void handleUnassign(
-                              schoolDetails.assignedEmployee!._id,
-                              schoolDetails.assignedEmployee!.name,
-                            )
-                          }
-                          className="text-xs font-medium text-red-600 hover:text-red-800"
+                          disabled={assigning}
+                          onClick={() => void handleAssignAll()}
+                          className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
                         >
-                          Unassign
+                          {assigning ? 'Assigning…' : 'Assign All Employees'}
                         </button>
                       )}
                     </div>
-                  </div>
-                ) : (
-                  <div className="rounded-md border border-dashed border-slate-200 p-3 text-xs text-slate-500">
-                    No employee currently assigned.
-                  </div>
-                )}
 
-                {canManage && schoolDetails.isActive && (
-                  <div className="space-y-2 pt-1">
-                    <div className="flex gap-2">
-                      <select
-                        value={selectedEmpId}
-                        onChange={(e) => setSelectedEmpId(e.target.value)}
-                        className="flex-1 rounded border border-slate-300 p-1.5 text-sm"
-                      >
-                        <option value="">
-                          {schoolDetails.assignedEmployee
-                            ? 'Select new employee to transfer…'
-                            : 'Select employee to assign…'}
-                        </option>
-                        {allEmp
-                          .filter((e) => e._id !== schoolDetails.assignedEmployee?._id)
-                          .map((e) => (
-                            <option key={e._id} value={e._id}>
-                              {e.name}
-                            </option>
-                          ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => void handleAssignOrChange()}
-                        disabled={!selectedEmpId || assigning}
-                        className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 hover:bg-blue-700"
-                      >
-                        {assigning
-                          ? 'Saving…'
-                          : schoolDetails.assignedEmployee
-                            ? 'Change'
-                            : 'Assign'}
-                      </button>
-                    </div>
-                    {schoolDetails.assignedEmployee && (
-                      <p className="text-[11px] text-slate-500">
-                        Changing the employee transfers all leads, follow-ups, visits, meetings, and
-                        applications with updated statuses to the new employee. The previous employee
-                        retains read-only access to the data they made.
-                      </p>
+                    {assignedList.length > 0 ? (
+                      <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
+                        {assignedList.map((emp) => (
+                          <li
+                            key={emp._id}
+                            className="flex items-start justify-between gap-2 rounded-md border border-blue-100 bg-blue-50/50 p-2.5 text-sm"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {emp.employeeId && (
+                                  <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200">
+                                    {emp.employeeId}
+                                  </span>
+                                )}
+                                <span className="font-semibold text-slate-900">{emp.name}</span>
+                              </div>
+                              {(emp.designation || emp.email) && (
+                                <div className="mt-0.5 truncate text-xs text-slate-500">
+                                  {emp.designation || emp.email}
+                                </div>
+                              )}
+                              {emp.allocatedDate && (
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  Assigned {new Date(emp.allocatedDate).toLocaleDateString()}
+                                </div>
+                              )}
+                            </div>
+                            {canManage && (
+                              <button
+                                type="button"
+                                onClick={() => void handleUnassign(emp._id, emp.name)}
+                                className="shrink-0 text-xs font-medium text-red-600 hover:text-red-800"
+                              >
+                                Unassign
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="rounded-md border border-dashed border-slate-200 p-3 text-xs text-slate-500">
+                        No employees currently assigned.
+                      </div>
+                    )}
+
+                    {canManage && schoolDetails.isActive && unassignedEmployees.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex gap-2">
+                          <select
+                            value={selectedEmpId}
+                            onChange={(e) => setSelectedEmpId(e.target.value)}
+                            className="flex-1 rounded border border-slate-300 p-1.5 text-sm"
+                          >
+                            <option value="">Select employee to add…</option>
+                            {unassignedEmployees.map((e) => (
+                              <option key={e._id} value={e._id}>
+                                {e.employeeId ? `[${e.employeeId}] ` : ''}
+                                {e.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => void handleAssignOrChange()}
+                            disabled={!selectedEmpId || assigning}
+                            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 hover:bg-blue-700"
+                          >
+                            {assigning ? 'Saving…' : 'Assign'}
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          All employees assigned to this school share access to view leads and log
+                          or update follow-ups, visits, meetings, and applications.
+                        </p>
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               {/* Assignment History */}
               <div className="space-y-2 border-t border-slate-100 pt-3">

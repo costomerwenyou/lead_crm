@@ -16,7 +16,7 @@ import { UpdateMeetingDto } from './dto/update-meeting.dto';
 import { Meeting, MeetingStatus } from './schemas/meeting.schema';
 import {
   assertEmployeeCanMutate,
-  buildEmployeeHistoryQuery,
+  buildSharedAccessQuery,
   getActiveSchoolIdSet,
   isDocReadOnly,
   withReadOnlyFlag,
@@ -93,8 +93,16 @@ export class MeetingsService {
 
   async findAll(params: FindMeetingsParams, user: User) {
     const query: any = {};
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.id(user)));
-    else if (params.employeeId) {
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.id(user),
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
+    } else if (params.employeeId) {
       if (!Types.ObjectId.isValid(params.employeeId))
         throw new BadRequestException('Invalid employeeId');
       query.employeeId = new Types.ObjectId(params.employeeId);
@@ -190,7 +198,16 @@ export class MeetingsService {
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid meeting ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.id(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.id(user),
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
+    }
     const meeting = await this.meetingModel
       .findOne(query)
       .populate({
@@ -216,7 +233,16 @@ export class MeetingsService {
   async update(id: string, dto: UpdateMeetingDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid meeting ID');
     const query: any = { _id: id };
-    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.id(user)));
+    if (!isManager(user)) {
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid: this.id(user),
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
+    }
     const meeting = await this.meetingModel.findOne(query).exec();
     if (!meeting) throw new NotFoundException('Meeting not found');
     await assertEmployeeCanMutate({

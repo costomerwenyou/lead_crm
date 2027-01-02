@@ -16,7 +16,7 @@ import { SchoolAllocation } from '../schools/schemas/school-allocation.schema';
 import { CreateFollowUpDto } from './dto/create-follow-up.dto';
 import {
   assertEmployeeCanMutate,
-  buildEmployeeHistoryQuery,
+  buildSharedAccessQuery,
   extractObjectIdString,
   getActiveSchoolIdSet,
   isDocReadOnly,
@@ -53,9 +53,6 @@ export class FollowUpsService {
     const meeting = await this.meetingModel.findById(dto.meetingId).exec();
     if (!meeting) throw new NotFoundException('Meeting not found');
     if (currentUser.role === Role.EMPLOYEE) {
-      if (meeting.employeeId.toString() !== (currentUser as any)._id.toString()) {
-        throw new NotFoundException('Meeting not found');
-      }
       await assertEmployeeCanMutate({
         doc: meeting,
         user: currentUser,
@@ -66,7 +63,7 @@ export class FollowUpsService {
     return new this.followUpModel({
       leadId: meeting.leadId,
       meetingId: meeting._id,
-      employeeId: meeting.employeeId,
+      employeeId: new Types.ObjectId((currentUser as any)._id.toString()),
       createdBy: new Types.ObjectId((currentUser as any)._id.toString()),
       scheduledAt: new Date(dto.scheduledAt),
       note: dto.note,
@@ -84,7 +81,14 @@ export class FollowUpsService {
     const isEmployee = currentUser.role === Role.EMPLOYEE;
     const uid = new Types.ObjectId((currentUser as any)._id.toString());
     if (isEmployee) {
-      Object.assign(query, buildEmployeeHistoryQuery(uid));
+      Object.assign(
+        query,
+        await buildSharedAccessQuery({
+          uid,
+          allocationModel: this.allocationModel,
+          leadModel: this.leadModel,
+        }),
+      );
     } else if (params.employeeId) {
       if (!Types.ObjectId.isValid(params.employeeId)) {
         throw new BadRequestException('Invalid employeeId');
@@ -188,14 +192,21 @@ export class FollowUpsService {
       );
       const createdByStr = extractObjectIdString((followUp as any).createdBy);
       const ownerStr = extractObjectIdString(followUp.employeeId);
-
-      if (ownerStr !== uidStr && !prevIds.includes(uidStr) && createdByStr !== uidStr) {
-        throw new ForbiddenException('Cannot access another employee follow-up');
-      }
       const activeSchoolIds = await getActiveSchoolIdSet(
         this.allocationModel,
         new Types.ObjectId(uidStr),
       );
+      const schoolId = extractObjectIdString((followUp.leadId as any)?.schoolId);
+      const hasSharedSchool = !!(activeSchoolIds && schoolId && activeSchoolIds.has(schoolId));
+
+      if (
+        !hasSharedSchool &&
+        ownerStr !== uidStr &&
+        !prevIds.includes(uidStr) &&
+        createdByStr !== uidStr
+      ) {
+        throw new ForbiddenException('Cannot access another employee follow-up');
+      }
       const plain =
         typeof (followUp as any).toObject === 'function'
           ? (followUp as any).toObject()

@@ -28,11 +28,11 @@ export class SchoolAllocation extends Document {
 
 export const SchoolAllocationSchema = SchemaFactory.createForClass(SchoolAllocation);
 
-// Enforce at most one active employee assigned per school
+// Enforce at most one active allocation per (employee, school) pair so multiple/all employees can share a school
 SchoolAllocationSchema.index(
-  { schoolId: 1, isActive: 1 },
+  { employeeId: 1, schoolId: 1, isActive: 1 },
   { unique: true, partialFilterExpression: { isActive: true } },
 );
-SchoolAllocationSchema.index({ employeeId: 1, schoolId: 1, isActive: 1 });
+SchoolAllocationSchema.index({ schoolId: 1, isActive: 1 });
 SchoolAllocationSchema.index({ schoolId: 1 });
 SchoolAllocationSchema.index({ employeeId: 1 });

@@ -39,20 +39,65 @@ export async function getActiveSchoolIdSet(
   return new Set(allocs.map((a: any) => extractObjectIdString(a.schoolId)).filter(Boolean));
 }
 
+export async function buildSharedAccessQuery(params: {
+  uid: Types.ObjectId;
+  allocationModel?: Model<any>;
+  leadModel?: Model<any>;
+  hasDirectSchoolId?: boolean;
+}): Promise<Record<string, any>> {
+  const { uid, allocationModel, leadModel, hasDirectSchoolId = false } = params;
+  const history = buildEmployeeHistoryQuery(uid);
+  const activeSchoolIds = await getActiveSchoolIdSet(allocationModel, uid);
+  if (!activeSchoolIds || activeSchoolIds.size === 0) {
+    return history;
+  }
+
+  const schoolOids = Array.from(activeSchoolIds)
+    .filter((id) => Types.ObjectId.isValid(id))
+    .map((id) => new Types.ObjectId(id));
+  if (schoolOids.length === 0) return history;
+
+  if (hasDirectSchoolId) {
+    return {
+      $or: [...history.$or, { schoolId: { $in: schoolOids } }],
+    };
+  }
+
+  if (leadModel && typeof leadModel.find === 'function') {
+    const chain = leadModel.find({ schoolId: { $in: schoolOids } });
+    if (chain && typeof chain.select === 'function') {
+      const selected = chain.select('_id');
+      const docs =
+        typeof selected?.lean === 'function'
+          ? await selected.lean().exec()
+          : typeof selected?.exec === 'function'
+            ? await selected.exec()
+            : [];
+      const sharedLeadIds = (docs ?? []).map((d: any) => d?._id).filter(Boolean);
+      if (sharedLeadIds.length > 0) {
+        return {
+          $or: [...history.$or, { leadId: { $in: sharedLeadIds } }],
+        };
+      }
+    }
+  }
+
+  return history;
+}
+
 export function isDocReadOnly(
   doc: any,
   user: User,
   activeSchoolIds: Set<string> | null,
 ): boolean {
   if (user.role === Role.ADMIN || user.role === Role.SUPER_ADMIN) return false;
+  const schoolId = extractObjectIdString(doc?.schoolId ?? doc?.leadId?.schoolId);
+  if (activeSchoolIds !== null && schoolId) {
+    return !activeSchoolIds.has(schoolId);
+  }
   const uidStr = extractObjectIdString((user as any)._id);
   const ownerStr = extractObjectIdString(doc?.employeeId ?? doc?.requestedBy);
-  if (ownerStr !== uidStr) return true;
-  if (activeSchoolIds !== null) {
-    const schoolId = extractObjectIdString(doc?.schoolId ?? doc?.leadId?.schoolId);
-    if (schoolId && !activeSchoolIds.has(schoolId)) return true;
-  }
-  return false;
+  return ownerStr !== uidStr;
 }
 
 export function withReadOnlyFlag<T>(
@@ -71,8 +116,8 @@ export function withReadOnlyFlag<T>(
 
 /**
  * Enforces that an employee can only mutate a record if:
- * 1) they are the current assignee (`employeeId`), AND
- * 2) they still hold an active `SchoolAllocation` for the record's school.
+ * - They hold an active `SchoolAllocation` for the record's school (shared school access), OR
+ * - Fallback when school allocation cannot be checked: they are the current owner (`employeeId`).
  */
 export async function assertEmployeeCanMutate(params: {
   doc: any;
@@ -89,17 +134,17 @@ export async function assertEmployeeCanMutate(params: {
   const uidOid = new Types.ObjectId(uidStr);
   const currentOwner = extractObjectIdString(doc?.[ownerField]);
 
-  if (currentOwner !== uidStr) {
-    throw new ForbiddenException(
-      'Read-only: this record is assigned to another employee and cannot be modified',
-    );
-  }
-
   let resolvedSchoolId = extractObjectIdString(params.schoolId ?? doc?.schoolId ?? doc?.leadId?.schoolId);
   if (!resolvedSchoolId && doc?.leadId && leadModel && typeof leadModel.findById === 'function') {
     const leadId = extractObjectIdString(doc.leadId);
     if (leadId) {
-      const lead = await leadModel.findById(leadId).select('schoolId').exec();
+      const chain = leadModel.findById(leadId);
+      const lead =
+        chain && typeof chain.select === 'function'
+          ? await chain.select('schoolId').exec()
+          : chain && typeof chain.exec === 'function'
+            ? await chain.exec()
+            : await chain;
       resolvedSchoolId = extractObjectIdString(lead?.schoolId);
     }
   }
@@ -115,5 +160,12 @@ export async function assertEmployeeCanMutate(params: {
         'Read-only: you no longer have an active allocation for this school',
       );
     }
+    return;
+  }
+
+  if (currentOwner !== uidStr) {
+    throw new ForbiddenException(
+      'Read-only: this record is assigned to another employee and cannot be modified',
+    );
   }
 }
