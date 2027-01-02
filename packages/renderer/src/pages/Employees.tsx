@@ -17,6 +17,16 @@ interface SchoolAllocation {
   schoolId: { _id: string; name: string; code: string; city?: string; isActive: boolean } | null;
 }
 
+interface ResetRequestItem {
+  _id: string;
+  email: string;
+  note?: string;
+  status: 'PENDING' | 'CODE_ISSUED';
+  codeExpiresAt?: string;
+  createdAt: string;
+  userId: { _id: string; name: string; email: string; role: string; isActive: boolean } | null;
+}
+
 interface EmployeesProps {
   token: string;
   role: string;
@@ -25,11 +35,24 @@ interface EmployeesProps {
 export default function Employees({ token, role }: EmployeesProps): React.JSX.Element {
   const { toast } = useFeedback();
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [resetRequests, setResetRequests] = useState<ResetRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE' });
+  const [showCreatePwd, setShowCreatePwd] = useState(false);
+
+  // Reset password modal state
+  const [resetTarget, setResetTarget] = useState<Employee | null>(null);
+  const [tempPassword, setTempPassword] = useState('');
+  const [showTempPwd, setShowTempPwd] = useState(false);
+  const [issuedCodeInfo, setIssuedCodeInfo] = useState<{
+    resetCode: string;
+    expiresAt: string;
+    email: string;
+  } | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
 
   // Employee schools side panel
   const [selectedEmp, setSelectedEmp] = useState<Employee | null>(null);
@@ -39,8 +62,12 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
   const fetchEmployees = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await apiFetch('/employees', token);
+      const [data, reqs] = await Promise.all([
+        apiFetch('/employees', token),
+        apiFetch('/employees/reset-requests', token).catch(() => []),
+      ]);
       setEmployees(data.data);
+      setResetRequests(Array.isArray(reqs) ? reqs : []);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -91,6 +118,62 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
     }
   };
 
+  const openResetModal = (emp: Employee) => {
+    setResetTarget(emp);
+    setTempPassword('');
+    setShowTempPwd(false);
+    setIssuedCodeInfo(null);
+  };
+
+  const handleGenerateResetCode = async (empId: string) => {
+    setResetBusy(true);
+    try {
+      const res = await apiFetch(`/employees/${empId}/reset-password`, token, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setIssuedCodeInfo(res);
+      toast.success('6-digit reset code generated.');
+      void fetchEmployees();
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to generate reset code');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleSetTempPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetBusy(true);
+    try {
+      await apiFetch(`/employees/${resetTarget._id}/reset-password`, token, {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: tempPassword }),
+      });
+      toast.success(`Password updated for ${resetTarget.name}.`);
+      setResetTarget(null);
+      setTempPassword('');
+      void fetchEmployees();
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to update password');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleDismissRequest = async (requestId: string) => {
+    try {
+      await apiFetch(`/employees/reset-requests/${requestId}/dismiss`, token, {
+        method: 'POST',
+      });
+      toast.info('Reset request dismissed.');
+      void fetchEmployees();
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to dismiss request');
+    }
+  };
+
   if (loading) return <div className="p-4 text-slate-500">Loading employees...</div>;
   if (error) return <div className="p-4 text-red-500">{error}</div>;
 
@@ -135,14 +218,24 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700">Password</label>
-                <input
-                  required
-                  type="password"
-                  minLength={6}
-                  className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                />
+                <div className="relative mt-1">
+                  <input
+                    required
+                    type={showCreatePwd ? 'text' : 'password'}
+                    minLength={6}
+                    className="w-full rounded-md border border-slate-300 p-2 pr-14 text-sm"
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePwd((v) => !v)}
+                    aria-label={showCreatePwd ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    {showCreatePwd ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700">Role</label>
@@ -165,6 +258,62 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                 </button>
               </div>
             </form>
+          </div>
+        )}
+
+        {resetRequests.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-amber-900">
+                Pending Password Reset Requests ({resetRequests.length})
+              </h3>
+            </div>
+            <ul className="space-y-2">
+              {resetRequests.map((req) => (
+                <li
+                  key={req._id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 text-sm"
+                >
+                  <div>
+                    <span className="font-medium text-slate-900">
+                      {req.userId?.name ?? req.email}
+                    </span>{' '}
+                    <span className="text-xs text-slate-500">({req.email})</span>
+                    {req.note && <p className="text-xs text-slate-600">Note: {req.note}</p>}
+                    <p className="text-[11px] text-slate-400">
+                      Requested {new Date(req.createdAt).toLocaleString()} · Status:{' '}
+                      {req.status === 'CODE_ISSUED' ? 'Reset code issued' : 'Pending'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {req.userId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openResetModal({
+                            _id: req.userId!._id,
+                            name: req.userId!.name,
+                            email: req.userId!.email,
+                            role: req.userId!.role,
+                            isActive: req.userId!.isActive,
+                          });
+                        }}
+                        className="rounded bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                      >
+                        Issue Code / Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDismissRequest(req._id)}
+                      className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -219,6 +368,15 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                     >
                       Schools
                     </button>
+                    {(emp.role !== 'SUPER_ADMIN' || role === 'SUPER_ADMIN') && (
+                      <button
+                        type="button"
+                        onClick={() => openResetModal(emp)}
+                        className="text-amber-700 hover:text-amber-900"
+                      >
+                        Reset Password
+                      </button>
+                    )}
                     <button
                       onClick={() => toggleStatus(emp._id, emp.isActive)}
                       className={
@@ -290,6 +448,96 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
               })}
             </ul>
           )}
+        </div>
+      )}
+
+      {/* Password Reset Modal */}
+      {resetTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setResetTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  Reset Password — {resetTarget.name}
+                </h3>
+                <p className="text-xs text-slate-500">{resetTarget.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 space-y-2">
+              <p className="text-xs font-medium text-blue-900">
+                Option 1: Generate a 6-digit one-time reset code (valid 30 mins) for the user to
+                enter on the Login → Forgot Password screen.
+              </p>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => void handleGenerateResetCode(resetTarget._id)}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {resetBusy ? 'Generating…' : 'Generate 6-Digit Reset Code'}
+              </button>
+              {issuedCodeInfo && (
+                <div className="mt-2 rounded-lg border border-blue-200 bg-white p-3">
+                  <div className="text-xs text-slate-500">Share this one-time code:</div>
+                  <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-blue-700">
+                    {issuedCodeInfo.resetCode}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500">
+                    Expires at {new Date(issuedCodeInfo.expiresAt).toLocaleTimeString()}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleSetTempPassword}
+              className="space-y-2.5 rounded-xl border border-slate-200 p-3.5"
+            >
+              <p className="text-xs font-medium text-slate-700">
+                Option 2: Set a new temporary password directly.
+              </p>
+              <div className="relative">
+                <input
+                  type={showTempPwd ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="New password (min 6 chars)"
+                  value={tempPassword}
+                  onChange={(e) => setTempPassword(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-14 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTempPwd((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                >
+                  {showTempPwd ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="w-full rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+              >
+                Set Password Directly
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </div>
