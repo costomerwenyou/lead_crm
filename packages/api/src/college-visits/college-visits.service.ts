@@ -15,6 +15,13 @@ import { Role, User } from '../users/schemas/user.schema';
 import { CreateCollegeVisitDto } from './dto/create-college-visit.dto';
 import { UpdateCollegeVisitDto } from './dto/update-college-visit.dto';
 import { CollegeVisit, CollegeVisitStatus } from './schemas/college-visit.schema';
+import {
+  assertEmployeeCanMutate,
+  buildEmployeeHistoryQuery,
+  getActiveSchoolIdSet,
+  isDocReadOnly,
+  withReadOnlyFlag,
+} from '../common/employee-access.util';
 
 export interface CollegeVisitFilters {
   startDate?: string;
@@ -84,6 +91,7 @@ export class CollegeVisitsService {
     return new this.visits({
       leadId: lead._id,
       employeeId,
+      createdBy: this.userId(user),
       scheduledAt,
       collegeName: dto.collegeName.trim(),
       collegeAddress: dto.collegeAddress.trim(),
@@ -95,7 +103,7 @@ export class CollegeVisitsService {
 
   private async queryFor(filters: CollegeVisitFilters, user: User) {
     const query: any = {};
-    if (!manager(user)) query.employeeId = this.userId(user);
+    if (!manager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
     else if (filters.employeeId) {
       if (!Types.ObjectId.isValid(filters.employeeId))
         throw new BadRequestException('Invalid employeeId');
@@ -154,7 +162,7 @@ export class CollegeVisitsService {
     const query = await this.queryFor(filters, user);
     const skip = Math.max(0, filters.skip ?? 0);
     const limit = Math.min(200, Math.max(1, filters.limit ?? 50));
-    const [data, total] = await Promise.all([
+    const [docs, total, activeSchoolIds] = await Promise.all([
       this.visits
         .find(query)
         .sort({ scheduledAt: 1 })
@@ -168,14 +176,17 @@ export class CollegeVisitsService {
         .populate('employeeId', 'name email')
         .exec(),
       this.visits.countDocuments(query).exec(),
+      !manager(user)
+        ? getActiveSchoolIdSet(this.allocations, this.userId(user))
+        : Promise.resolve(null),
     ]);
-    return { data, total };
+    return { data: withReadOnlyFlag(docs, user, activeSchoolIds), total };
   }
 
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid college visit ID');
     const query: any = { _id: id };
-    if (!manager(user)) query.employeeId = this.userId(user);
+    if (!manager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
     const visit = await this.visits
       .findOne(query)
       .populate({
@@ -186,15 +197,27 @@ export class CollegeVisitsService {
       .populate('employeeId', 'name email')
       .exec();
     if (!visit) throw new NotFoundException('College visit not found');
+    if (!manager(user)) {
+      const activeSchoolIds = await getActiveSchoolIdSet(this.allocations, this.userId(user));
+      const plain =
+        typeof (visit as any).toObject === 'function' ? (visit as any).toObject() : { ...visit };
+      return { ...plain, readOnly: isDocReadOnly(plain, user, activeSchoolIds) };
+    }
     return visit;
   }
 
   async update(id: string, dto: UpdateCollegeVisitDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid college visit ID');
     const query: any = { _id: id };
-    if (!manager(user)) query.employeeId = this.userId(user);
+    if (!manager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
     const visit = await this.visits.findOne(query).exec();
     if (!visit) throw new NotFoundException('College visit not found');
+    await assertEmployeeCanMutate({
+      doc: visit,
+      user,
+      allocationModel: this.allocations,
+      leadModel: this.leads,
+    });
     if (visit.status !== CollegeVisitStatus.SCHEDULED)
       throw new BadRequestException('Completed or cancelled visits cannot be modified');
     const update: any = {};
@@ -241,6 +264,7 @@ export class CollegeVisitsService {
             leadId: visit.leadId,
             collegeVisitId: new Types.ObjectId(id),
             employeeId: visit.employeeId,
+            createdBy: this.userId(user),
             scheduledAt: followUpDate,
             note: dto.followUpNote?.trim() || undefined,
             status: FollowUpStatus.PENDING,

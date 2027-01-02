@@ -61,8 +61,9 @@ describe('FollowUpsService', () => {
       await service.findAll({ employeeId: OTHER_EMP_ID }, EMPLOYEE_USER);
 
       const findQuery = mockFollowUpModel.find.mock.calls[0][0];
-      // employeeId MUST be forced to EMP_ID
-      expect(findQuery.employeeId.toString()).toBe(EMP_ID);
+      // employeeId MUST NOT target OTHER_EMP_ID; scoped to EMP_ID + historical records
+      expect(findQuery.employeeId).toBeUndefined();
+      expect(findQuery.$or.some((c: any) => c.employeeId?.toString() === EMP_ID)).toBe(true);
     });
 
     it('admin can filter by employeeId', async () => {
@@ -134,7 +135,23 @@ describe('FollowUpsService', () => {
       mockFollowUpModel.findById.mockReturnValue({ populate: populateMock1 });
 
       const res = await service.findById(FOLLOW_UP_ID, EMPLOYEE_USER);
-      expect(res).toBe(mockDoc);
+      expect(res).toMatchObject({ _id: FOLLOW_UP_ID, readOnly: false });
+    });
+
+    it('allows previous employee to view transferred follow-up as read-only', async () => {
+      const mockDoc = {
+        _id: FOLLOW_UP_ID,
+        employeeId: { _id: { toString: () => OTHER_EMP_ID } },
+        previousEmployeeIds: [{ toString: () => EMP_ID }],
+      };
+      const populateMock2 = jest
+        .fn()
+        .mockReturnValue({ exec: jest.fn().mockResolvedValue(mockDoc) });
+      const populateMock1 = jest.fn().mockReturnValue({ populate: populateMock2 });
+      mockFollowUpModel.findById.mockReturnValue({ populate: populateMock1 });
+
+      const res = await service.findById(FOLLOW_UP_ID, EMPLOYEE_USER);
+      expect(res).toMatchObject({ _id: FOLLOW_UP_ID, readOnly: true });
     });
   });
 

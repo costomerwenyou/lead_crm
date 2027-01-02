@@ -30,6 +30,7 @@ interface HomeVisit {
   notes?: string;
   status: Status;
   completedAt?: string;
+  readOnly?: boolean;
 }
 interface Summary {
   counts: Partial<Record<Status, number>>;
@@ -570,11 +571,18 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
                 ✕
               </button>
             </div>
-            <span
-              className={`rounded-full px-2 py-1 text-xs font-semibold ${statusClass[selected.status]}`}
-            >
-              {selected.status.toLowerCase()}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded-full px-2 py-1 text-xs font-semibold ${statusClass[selected.status]}`}
+              >
+                {selected.status.toLowerCase()}
+              </span>
+              {selected.readOnly && (
+                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                  Read-only (Transferred)
+                </span>
+              )}
+            </div>
             {manager && (
               <p className="text-sm text-slate-600">
                 Assigned to {selected.employeeId?.name ?? '—'}
@@ -585,7 +593,17 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
                 {formError}
               </p>
             )}
-            {selected.status === 'SCHEDULED' ? (
+            {selected.readOnly ? (
+              <div className="space-y-2 rounded bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-medium">
+                  Read-only: This home visit belongs to a transferred school and cannot be modified.
+                </p>
+                <p>Scheduled: {new Date(selected.scheduledAt).toLocaleString()}</p>
+                <p>Address: {selected.address}</p>
+                {selected.purpose && <p>Purpose: {selected.purpose}</p>}
+                {selected.notes && <p>Notes: {selected.notes}</p>}
+              </div>
+            ) : selected.status === 'SCHEDULED' ? (
               <>
                 <div>
                   <label className={labelClass}>Date & time</label>

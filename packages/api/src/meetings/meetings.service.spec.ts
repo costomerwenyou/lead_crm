@@ -107,7 +107,8 @@ describe('MeetingsService', () => {
     };
     meetingModel.findOne = jest.fn().mockReturnValue(query);
     await expect(service.findById(LEAD, employee)).rejects.toThrow(NotFoundException);
-    expect(meetingModel.findOne.mock.calls[0][0].employeeId.toString()).toBe(EMP);
+    const q = meetingModel.findOne.mock.calls[0][0];
+    expect(q.$or.some((c: any) => c.employeeId?.toString() === EMP)).toBe(true);
   });
 
   it('requires a new date before a postponed meeting can return to scheduled', async () => {

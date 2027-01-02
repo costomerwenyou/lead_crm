@@ -15,6 +15,13 @@ import { Role, User } from '../users/schemas/user.schema';
 import { CreateHomeVisitDto } from './dto/create-home-visit.dto';
 import { UpdateHomeVisitDto } from './dto/update-home-visit.dto';
 import { HomeVisit, HomeVisitStatus } from './schemas/home-visit.schema';
+import {
+  assertEmployeeCanMutate,
+  buildEmployeeHistoryQuery,
+  getActiveSchoolIdSet,
+  isDocReadOnly,
+  withReadOnlyFlag,
+} from '../common/employee-access.util';
 
 export interface FindHomeVisitsParams {
   startDate?: string;
@@ -84,6 +91,7 @@ export class HomeVisitsService {
     return new this.homeVisitModel({
       leadId: lead._id,
       employeeId,
+      createdBy: this.userId(user),
       scheduledAt,
       address: dto.address,
       purpose: dto.purpose,
@@ -101,7 +109,7 @@ export class HomeVisitsService {
         query.employeeId = new Types.ObjectId(params.employeeId);
       }
     } else {
-      query.employeeId = this.userId(user);
+      Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
     }
 
     if (params.status) {
@@ -165,7 +173,7 @@ export class HomeVisitsService {
 
     const skip = Math.max(0, params.skip ?? 0);
     const limit = Math.min(200, Math.max(1, params.limit ?? 50));
-    const [data, total] = await Promise.all([
+    const [docs, total, activeSchoolIds] = await Promise.all([
       this.homeVisitModel
         .find(query)
         .sort({ scheduledAt: 1 })
@@ -179,14 +187,17 @@ export class HomeVisitsService {
         .populate('employeeId', 'name email')
         .exec(),
       this.homeVisitModel.countDocuments(query).exec(),
+      !isManager(user)
+        ? getActiveSchoolIdSet(this.allocationModel, this.userId(user))
+        : Promise.resolve(null),
     ]);
-    return { data, total };
+    return { data: withReadOnlyFlag(docs, user, activeSchoolIds), total };
   }
 
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid home visit ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = this.userId(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
     const visit = await this.homeVisitModel
       .findOne(query)
       .populate({
@@ -197,15 +208,27 @@ export class HomeVisitsService {
       .populate('employeeId', 'name email')
       .exec();
     if (!visit) throw new NotFoundException('Home visit not found');
+    if (!isManager(user)) {
+      const activeSchoolIds = await getActiveSchoolIdSet(this.allocationModel, this.userId(user));
+      const plain =
+        typeof (visit as any).toObject === 'function' ? (visit as any).toObject() : { ...visit };
+      return { ...plain, readOnly: isDocReadOnly(plain, user, activeSchoolIds) };
+    }
     return visit;
   }
 
   async update(id: string, dto: UpdateHomeVisitDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid home visit ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = this.userId(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.userId(user)));
     const visit = await this.homeVisitModel.findOne(query).exec();
     if (!visit) throw new NotFoundException('Home visit not found');
+    await assertEmployeeCanMutate({
+      doc: visit,
+      user,
+      allocationModel: this.allocationModel,
+      leadModel: this.leadModel,
+    });
     if (visit.status !== HomeVisitStatus.SCHEDULED) {
       throw new BadRequestException('Completed or cancelled home visits cannot be modified');
     }
@@ -251,6 +274,7 @@ export class HomeVisitsService {
             leadId: visit.leadId,
             homeVisitId: new Types.ObjectId(id),
             employeeId: visit.employeeId,
+            createdBy: this.userId(user),
             scheduledAt: followUpDate,
             note: dto.followUpNote?.trim() || undefined,
             status: FollowUpStatus.PENDING,

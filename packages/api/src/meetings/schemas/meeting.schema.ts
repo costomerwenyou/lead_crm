@@ -45,6 +45,9 @@ export class Meeting extends Document {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   createdBy!: Types.ObjectId;
 
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], default: [] })
+  previousEmployeeIds!: Types.ObjectId[];
+
   @Prop({ type: Date })
   completedAt?: Date;
 
@@ -54,5 +57,6 @@ export class Meeting extends Document {
 
 export const MeetingSchema = SchemaFactory.createForClass(Meeting);
 MeetingSchema.index({ employeeId: 1, scheduledAt: 1 });
+MeetingSchema.index({ previousEmployeeIds: 1 });
 MeetingSchema.index({ leadId: 1, scheduledAt: -1 });
 MeetingSchema.index({ status: 1, scheduledAt: 1 });

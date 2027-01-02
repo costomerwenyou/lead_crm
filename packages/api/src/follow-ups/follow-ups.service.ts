@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -10,7 +11,17 @@ import { FollowUp, FollowUpStatus } from './schemas/follow-up.schema';
 import { UpdateFollowUpDto } from './dto/update-follow-up.dto';
 import { Role, User } from '../users/schemas/user.schema';
 import { Meeting } from '../meetings/schemas/meeting.schema';
+import { Lead } from '../leads/schemas/lead.schema';
+import { SchoolAllocation } from '../schools/schemas/school-allocation.schema';
 import { CreateFollowUpDto } from './dto/create-follow-up.dto';
+import {
+  assertEmployeeCanMutate,
+  buildEmployeeHistoryQuery,
+  extractObjectIdString,
+  getActiveSchoolIdSet,
+  isDocReadOnly,
+  withReadOnlyFlag,
+} from '../common/employee-access.util';
 
 export interface FindFollowUpsParams {
   employeeId?: string;
@@ -31,6 +42,8 @@ export class FollowUpsService {
   constructor(
     @InjectModel(FollowUp.name) private followUpModel: Model<FollowUp>,
     @InjectModel(Meeting.name) private meetingModel: Model<Meeting>,
+    @Optional() @InjectModel(Lead.name) private leadModel?: Model<Lead>,
+    @Optional() @InjectModel(SchoolAllocation.name) private allocationModel?: Model<SchoolAllocation>,
   ) {}
 
   async createForMeeting(dto: CreateFollowUpDto, currentUser: User): Promise<FollowUp> {
@@ -39,16 +52,22 @@ export class FollowUpsService {
     }
     const meeting = await this.meetingModel.findById(dto.meetingId).exec();
     if (!meeting) throw new NotFoundException('Meeting not found');
-    if (
-      currentUser.role === Role.EMPLOYEE &&
-      meeting.employeeId.toString() !== (currentUser as any)._id.toString()
-    ) {
-      throw new NotFoundException('Meeting not found');
+    if (currentUser.role === Role.EMPLOYEE) {
+      if (meeting.employeeId.toString() !== (currentUser as any)._id.toString()) {
+        throw new NotFoundException('Meeting not found');
+      }
+      await assertEmployeeCanMutate({
+        doc: meeting,
+        user: currentUser,
+        allocationModel: this.allocationModel,
+        leadModel: this.leadModel,
+      });
     }
     return new this.followUpModel({
       leadId: meeting.leadId,
       meetingId: meeting._id,
       employeeId: meeting.employeeId,
+      createdBy: new Types.ObjectId((currentUser as any)._id.toString()),
       scheduledAt: new Date(dto.scheduledAt),
       note: dto.note,
       status: FollowUpStatus.PENDING,
@@ -58,13 +77,14 @@ export class FollowUpsService {
   async findAll(
     params: FindFollowUpsParams,
     currentUser: User,
-  ): Promise<{ data: FollowUp[]; total: number }> {
+  ): Promise<{ data: Array<Record<string, any>>; total: number }> {
     const query: any = {};
 
-    // Authorization rule: Employees may ONLY see their own follow-ups
+    // Employees see their currently assigned follow-ups + historical ones they made (read-only)
     const isEmployee = currentUser.role === Role.EMPLOYEE;
+    const uid = new Types.ObjectId((currentUser as any)._id.toString());
     if (isEmployee) {
-      query.employeeId = new Types.ObjectId((currentUser as any)._id.toString());
+      Object.assign(query, buildEmployeeHistoryQuery(uid));
     } else if (params.employeeId) {
       if (!Types.ObjectId.isValid(params.employeeId)) {
         throw new BadRequestException('Invalid employeeId');
@@ -124,7 +144,7 @@ export class FollowUpsService {
     const skip = Math.max(0, params.skip ?? 0);
     const limit = Math.min(200, Math.max(1, params.limit ?? 50)); // ponytail: hard cap
 
-    const [data, total] = await Promise.all([
+    const [docs, total, activeSchoolIds] = await Promise.all([
       this.followUpModel
         .find(query)
         .sort({ scheduledAt: 1 })
@@ -138,12 +158,16 @@ export class FollowUpsService {
         .populate('employeeId', 'name email role')
         .exec(),
       this.followUpModel.countDocuments(query).exec(),
+      isEmployee ? getActiveSchoolIdSet(this.allocationModel, uid) : Promise.resolve(null),
     ]);
 
-    return { data, total };
+    return {
+      data: withReadOnlyFlag(docs, currentUser, activeSchoolIds),
+      total,
+    };
   }
 
-  async findById(id: string, currentUser: User): Promise<FollowUp> {
+  async findById(id: string, currentUser: User): Promise<Record<string, any>> {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid follow-up ID');
     const followUp = await this.followUpModel
       .findById(id)
@@ -157,12 +181,26 @@ export class FollowUpsService {
 
     if (!followUp) throw new NotFoundException('Follow-up not found');
 
-    // Employee cannot view another employee's follow-up
-    if (
-      currentUser.role === Role.EMPLOYEE &&
-      followUp.employeeId._id.toString() !== (currentUser as any)._id.toString()
-    ) {
-      throw new ForbiddenException('Cannot access another employee follow-up');
+    if (currentUser.role === Role.EMPLOYEE) {
+      const uidStr = (currentUser as any)._id.toString();
+      const prevIds = ((followUp as any).previousEmployeeIds ?? []).map((p: any) =>
+        extractObjectIdString(p),
+      );
+      const createdByStr = extractObjectIdString((followUp as any).createdBy);
+      const ownerStr = extractObjectIdString(followUp.employeeId);
+
+      if (ownerStr !== uidStr && !prevIds.includes(uidStr) && createdByStr !== uidStr) {
+        throw new ForbiddenException('Cannot access another employee follow-up');
+      }
+      const activeSchoolIds = await getActiveSchoolIdSet(
+        this.allocationModel,
+        new Types.ObjectId(uidStr),
+      );
+      const plain =
+        typeof (followUp as any).toObject === 'function'
+          ? (followUp as any).toObject()
+          : { ...followUp };
+      return { ...plain, readOnly: isDocReadOnly(plain, currentUser, activeSchoolIds) };
     }
 
     return followUp;
@@ -174,13 +212,13 @@ export class FollowUpsService {
     const followUp = await this.followUpModel.findById(id).exec();
     if (!followUp) throw new NotFoundException('Follow-up not found');
 
-    // Employees cannot complete or reschedule unauthorized follow-ups
-    if (
-      currentUser.role === Role.EMPLOYEE &&
-      followUp.employeeId.toString() !== (currentUser as any)._id.toString()
-    ) {
-      throw new ForbiddenException('Cannot modify another employee follow-up');
-    }
+    // Employees cannot complete or reschedule transferred or unauthorized follow-ups
+    await assertEmployeeCanMutate({
+      doc: followUp,
+      user: currentUser,
+      allocationModel: this.allocationModel,
+      leadModel: this.leadModel,
+    });
 
     const updateFields: any = {};
     if (dto.status) updateFields.status = dto.status;

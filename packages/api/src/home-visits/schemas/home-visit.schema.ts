@@ -30,11 +30,18 @@ export class HomeVisit extends Document {
   @Prop({ type: String, enum: HomeVisitStatus, default: HomeVisitStatus.SCHEDULED })
   status!: HomeVisitStatus;
 
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  createdBy?: Types.ObjectId;
+
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], default: [] })
+  previousEmployeeIds!: Types.ObjectId[];
+
   @Prop({ type: Date })
   completedAt?: Date;
 }
 
 export const HomeVisitSchema = SchemaFactory.createForClass(HomeVisit);
 HomeVisitSchema.index({ employeeId: 1, scheduledAt: 1 });
+HomeVisitSchema.index({ previousEmployeeIds: 1 });
 HomeVisitSchema.index({ leadId: 1, scheduledAt: -1 });
 HomeVisitSchema.index({ status: 1, scheduledAt: 1 });

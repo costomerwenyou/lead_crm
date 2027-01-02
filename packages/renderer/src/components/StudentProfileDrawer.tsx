@@ -472,19 +472,28 @@ export default function StudentProfileDrawer({
                 ))}
               </div>
 
+              {lead.readOnly && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
+                  Read-only: This school was transferred to another employee. You can view the
+                  records you made, but cannot make any changes.
+                </div>
+              )}
+
               {/* Quick Actions */}
               <div className="flex flex-wrap gap-2">
                 <DirectCallButton phone={lead.phone} label="Call Now" size="sm" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('calls');
-                    setShowCallForm(true);
-                  }}
-                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  + Log Call
-                </button>
+                {!lead.readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('calls');
+                      setShowCallForm(true);
+                    }}
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    + Log Call
+                  </button>
+                )}
                 {onNavigate && (
                   <>
                     <button
@@ -813,7 +822,7 @@ export default function StudentProfileDrawer({
                           </p>
                           {f.note && <p className="text-xs text-slate-600">{f.note}</p>}
                         </div>
-                        {f.status === 'PENDING' && (
+                        {f.status === 'PENDING' && !lead.readOnly && !f.readOnly && (
                           <button
                             type="button"
                             onClick={() => void handleCompleteFollowUp(f._id)}

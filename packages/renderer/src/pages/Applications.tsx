@@ -49,6 +49,7 @@ interface Application {
   academicYear?: string;
   payments?: FeePayment[];
   createdAt: string;
+  readOnly?: boolean;
 }
 
 interface SecondRequest {
@@ -584,16 +585,19 @@ export default function Applications({
 
                 <div className="max-h-[65dvh] flex-1 space-y-2.5 overflow-y-auto p-2.5">
                   {colApps.map((app) => {
-                    const nextMoves = ALLOWED_TRANSITIONS[app.status].filter((t) =>
-                      canTransitionTo(app.status, t),
-                    );
+                    const nextMoves = app.readOnly
+                      ? []
+                      : ALLOWED_TRANSITIONS[app.status].filter((t) =>
+                          canTransitionTo(app.status, t),
+                        );
                     const totalFee = app.totalFee ?? 0;
                     const paid = app.paidAmount ?? 0;
                     return (
                       <div
                         key={app._id}
-                        draggable={nextMoves.length > 0}
+                        draggable={!app.readOnly && nextMoves.length > 0}
                         onDragStart={(e) => {
+                          if (app.readOnly) return;
                           setDragAppId(app._id);
                           e.dataTransfer.setData('text/plain', app._id);
                         }}
@@ -601,9 +605,16 @@ export default function Applications({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <p className="font-mono text-[11px] text-slate-400">
-                              {app.applicationRef}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="font-mono text-[11px] text-slate-400">
+                                {app.applicationRef}
+                              </p>
+                              {app.readOnly && (
+                                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                  Read-only
+                                </span>
+                              )}
+                            </div>
                             {app.leadId?._id && onOpenProfile ? (
                               <button
                                 type="button"
@@ -643,7 +654,7 @@ export default function Applications({
                             onClick={() => setSelectedApp(app)}
                             className="text-xs font-semibold text-blue-600 hover:underline"
                           >
-                            Manage &amp; Fees
+                            {app.readOnly ? 'View' : 'Manage & Fees'}
                           </button>
 
                           <div className="flex flex-wrap gap-1">
@@ -744,9 +755,16 @@ export default function Applications({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      <span className={`rounded-full px-2.5 py-0.5 font-semibold ${STATUS_COLORS[app.status]}`}>
-                        {app.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`rounded-full px-2.5 py-0.5 font-semibold ${STATUS_COLORS[app.status]}`}>
+                          {app.status}
+                        </span>
+                        {app.readOnly && (
+                          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            Read-only
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-xs">
                       <span className={`rounded-full px-2.5 py-0.5 font-semibold ${FEE_COLORS[app.feeStatus ?? 'UNPAID']}`}>
@@ -760,7 +778,7 @@ export default function Applications({
                         onClick={() => setSelectedApp(app)}
                         className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                       >
-                        Manage
+                        {app.readOnly ? 'View' : 'Manage'}
                       </button>
                     </td>
                   </tr>
@@ -1064,7 +1082,7 @@ export default function Applications({
                 >
                   <option value="">Select initial application...</option>
                   {applications
-                    .filter((a) => a.isInitial)
+                    .filter((a) => a.isInitial && !a.readOnly)
                     .map((a) => (
                       <option key={a._id} value={a._id}>
                         {a.leadId?.name} — {a.course} ({a.applicationRef})
@@ -1146,6 +1164,13 @@ export default function Applications({
               </button>
             </div>
 
+            {selectedApp.readOnly && (
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+                Read-only: This school was transferred to another employee. You can view this
+                application, but cannot make changes or record payments.
+              </div>
+            )}
+
             {/* Stage Transition Controls */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
               <div className="flex items-center gap-2">
@@ -1157,25 +1182,27 @@ export default function Applications({
                   {selectedApp.status}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {ALLOWED_TRANSITIONS[selectedApp.status]
-                  .filter((t) => canTransitionTo(selectedApp.status, t))
-                  .map((target) => (
-                    <button
-                      key={target}
-                      type="button"
-                      onClick={() => void handleStatusUpdate(selectedApp._id, target)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white ${target === 'APPROVED'
-                        ? 'bg-emerald-600 hover:bg-emerald-700'
-                        : target === 'REJECTED' || target === 'WITHDRAWN'
-                          ? 'bg-slate-700 hover:bg-slate-800'
-                          : 'bg-blue-600 hover:bg-blue-700'
-                        }`}
-                    >
-                      Move to {target.replace('_', ' ')}
-                    </button>
-                  ))}
-              </div>
+              {!selectedApp.readOnly && (
+                <div className="flex flex-wrap gap-2">
+                  {ALLOWED_TRANSITIONS[selectedApp.status]
+                    .filter((t) => canTransitionTo(selectedApp.status, t))
+                    .map((target) => (
+                      <button
+                        key={target}
+                        type="button"
+                        onClick={() => void handleStatusUpdate(selectedApp._id, target)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white ${target === 'APPROVED'
+                          ? 'bg-emerald-600 hover:bg-emerald-700'
+                          : target === 'REJECTED' || target === 'WITHDRAWN'
+                            ? 'bg-slate-700 hover:bg-slate-800'
+                            : 'bg-blue-600 hover:bg-blue-700'
+                          }`}
+                      >
+                        Move to {target.replace('_', ' ')}
+                      </button>
+                    ))}
+                </div>
+              )}
             </div>
 
             {/* Fee & Admission Summary */}
@@ -1280,10 +1307,11 @@ export default function Applications({
             )}
 
             {/* Record Payment Form */}
-            <form
-              onSubmit={handleRecordPayment}
-              className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/30 p-4"
-            >
+            {!selectedApp.readOnly && (
+              <form
+                onSubmit={handleRecordPayment}
+                className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/30 p-4"
+              >
               <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-900">
                 Record Fee Installment
               </h4>
@@ -1340,6 +1368,7 @@ export default function Applications({
                 + Record Payment
               </button>
             </form>
+            )}
 
             {/* Payment History */}
             <div className="mt-4">

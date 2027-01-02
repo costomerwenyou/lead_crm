@@ -1,13 +1,29 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsEmail, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
 
-export class CreateSchoolDto {
+export class SchoolContactPersonDto {
   @IsString()
   @IsNotEmpty()
   name!: string;
 
   @IsString()
   @IsNotEmpty()
+  phone!: string;
+}
+
+export class CreateSchoolDto {
+  @IsString()
+  @IsNotEmpty()
+  name!: string;
+
+  /** UDISE Code */
+  @IsString()
+  @IsNotEmpty()
   code!: string;
+
+  @IsString()
+  @IsOptional()
+  taluk?: string;
 
   @IsString()
   @IsOptional()
@@ -28,6 +44,12 @@ export class CreateSchoolDto {
   @IsString()
   @IsOptional()
   pincode?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SchoolContactPersonDto)
+  @IsOptional()
+  contactPersons?: SchoolContactPersonDto[];
 
   @IsString()
   @IsOptional()

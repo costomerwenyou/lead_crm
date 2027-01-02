@@ -18,11 +18,21 @@ export class SchoolAllocation extends Document {
   // soft-deactivate rather than delete — preserves history
   @Prop({ default: true })
   isActive!: boolean;
+
+  @Prop()
+  deallocatedDate?: Date;
+
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  transferredToEmployeeId?: Types.ObjectId;
 }
 
 export const SchoolAllocationSchema = SchemaFactory.createForClass(SchoolAllocation);
 
-// Compound index: one active allocation per employee-school pair
+// Enforce at most one active employee assigned per school
+SchoolAllocationSchema.index(
+  { schoolId: 1, isActive: 1 },
+  { unique: true, partialFilterExpression: { isActive: true } },
+);
 SchoolAllocationSchema.index({ employeeId: 1, schoolId: 1, isActive: 1 });
 SchoolAllocationSchema.index({ schoolId: 1 });
 SchoolAllocationSchema.index({ employeeId: 1 });

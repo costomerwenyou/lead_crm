@@ -66,6 +66,12 @@ export class SchoolsController {
     return this.schoolsService.findAll(parseInt(skip, 10), parseInt(limit, 10), search);
   }
 
+  @Get(':id/details')
+  getDetails(@Param('id') id: string) {
+    if (!isValidObjectId(id)) throw new BadRequestException('Invalid school ID');
+    return this.schoolsService.getDetails(id);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     if (!isValidObjectId(id)) throw new BadRequestException('Invalid school ID');

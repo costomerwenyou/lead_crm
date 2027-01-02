@@ -22,6 +22,7 @@ type Visit = {
   notes?: string;
   status: Status;
   completedAt?: string;
+  readOnly?: boolean;
 };
 type Props = { token: string; role: string };
 type Summary = {
@@ -513,15 +514,32 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               </div>
               <button onClick={() => setSelected(null)}>✕</button>
             </div>
-            <p className="text-sm">
-              {selected.status} · {selected.collegeAddress}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>
+                {selected.status} · {selected.collegeAddress}
+              </span>
+              {selected.readOnly && (
+                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                  Read-only (Transferred)
+                </span>
+              )}
+            </div>
             {formError && (
               <p role="alert" className="text-sm text-red-600">
                 {formError}
               </p>
             )}
-            {selected.status === 'SCHEDULED' ? (
+            {selected.readOnly ? (
+              <div className="space-y-2 rounded bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-medium">
+                  Read-only: This college visit belongs to a transferred school and cannot be
+                  modified.
+                </p>
+                <p>Scheduled: {new Date(selected.scheduledAt).toLocaleString()}</p>
+                <p>Purpose: {selected.purpose}</p>
+                {selected.notes && <p>Notes: {selected.notes}</p>}
+              </div>
+            ) : selected.status === 'SCHEDULED' ? (
               <>
                 <div>
                   <label className={label}>Date & time</label>

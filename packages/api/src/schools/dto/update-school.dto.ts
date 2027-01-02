@@ -1,9 +1,19 @@
-import { IsBoolean, IsEmail, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsBoolean, IsEmail, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { SchoolContactPersonDto } from './create-school.dto';
 
 export class UpdateSchoolDto {
   @IsString()
   @IsOptional()
   name?: string;
+
+  @IsString()
+  @IsOptional()
+  code?: string;
+
+  @IsString()
+  @IsOptional()
+  taluk?: string;
 
   @IsString()
   @IsOptional()
@@ -24,6 +34,12 @@ export class UpdateSchoolDto {
   @IsString()
   @IsOptional()
   pincode?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SchoolContactPersonDto)
+  @IsOptional()
+  contactPersons?: SchoolContactPersonDto[];
 
   @IsString()
   @IsOptional()

@@ -1,4 +1,4 @@
-﻿import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
 export enum SecondRequestStatus {
@@ -17,6 +17,9 @@ export class SecondApplicationRequest extends Document {
 
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   requestedBy!: Types.ObjectId;
+
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], default: [] })
+  previousEmployeeIds!: Types.ObjectId[];
 
   @Prop({ required: true, trim: true })
   requestedCourse!: string;

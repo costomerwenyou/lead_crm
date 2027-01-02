@@ -20,6 +20,14 @@ import {
   SecondApplicationRequest,
   SecondRequestStatus,
 } from './schemas/second-application-request.schema';
+import {
+  assertEmployeeCanMutate,
+  buildEmployeeHistoryQuery,
+  buildSecondRequestHistoryQuery,
+  getActiveSchoolIdSet,
+  isDocReadOnly,
+  withReadOnlyFlag,
+} from '../common/employee-access.util';
 
 const isManager = (user: User) => user.role === Role.ADMIN || user.role === Role.SUPER_ADMIN;
 
@@ -129,7 +137,7 @@ export class ApplicationsService {
   ) {
     const query: any = {};
     if (!isManager(user)) {
-      query.employeeId = uid(user);
+      Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
     } else if (params.employeeId) {
       if (!Types.ObjectId.isValid(params.employeeId))
         throw new BadRequestException('Invalid employeeId');
@@ -147,7 +155,7 @@ export class ApplicationsService {
     }
     const skip = Math.max(0, params.skip ?? 0);
     const limit = Math.min(200, Math.max(1, params.limit ?? 50));
-    const [data, total] = await Promise.all([
+    const [docs, total, activeSchoolIds] = await Promise.all([
       this.appModel
         .find(query)
         .sort({ createdAt: -1 })
@@ -162,14 +170,17 @@ export class ApplicationsService {
         .populate('createdBy', 'name email')
         .exec(),
       this.appModel.countDocuments(query).exec(),
+      !isManager(user)
+        ? getActiveSchoolIdSet(this.allocationModel, uid(user))
+        : Promise.resolve(null),
     ]);
-    return { data, total };
+    return { data: withReadOnlyFlag(docs, user, activeSchoolIds), total };
   }
 
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = uid(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
     const app = await this.appModel
       .findOne(query)
       .populate({
@@ -181,11 +192,49 @@ export class ApplicationsService {
       .populate('createdBy', 'name email')
       .exec();
     if (!app) throw new NotFoundException('Application not found');
+    if (!isManager(user)) {
+      const activeSchoolIds = await getActiveSchoolIdSet(this.allocationModel, uid(user));
+      const plain =
+        typeof (app as any).toObject === 'function' ? (app as any).toObject() : { ...app };
+      return { ...plain, readOnly: isDocReadOnly(plain, user, activeSchoolIds) };
+    }
     return app;
   }
 
   async findByLead(leadId: string, user: User) {
-    const lead = await this.accessibleLead(leadId, user);
+    if (!Types.ObjectId.isValid(leadId)) throw new BadRequestException('Invalid leadId');
+    const lead = await this.leadModel.findById(leadId).exec();
+    if (!lead || !lead.isActive) throw new NotFoundException('Lead not found');
+
+    if (!isManager(user)) {
+      const allocated = await this.allocationModel.exists({
+        employeeId: uid(user),
+        schoolId: lead.schoolId,
+        isActive: true,
+      });
+      if (!allocated) {
+        const histApps = await this.appModel
+          .find({ leadId: lead._id, ...buildEmployeeHistoryQuery(uid(user)) })
+          .sort({ createdAt: -1 })
+          .populate('employeeId', 'name email')
+          .exec();
+        if (histApps.length === 0) {
+          throw new ForbiddenException('No active allocation for this school');
+        }
+        return histApps.map((doc: any) => ({
+          ...(typeof doc.toObject === 'function' ? doc.toObject() : { ...doc }),
+          readOnly: true,
+        }));
+      }
+      const apps = await this.appModel
+        .find({ leadId: lead._id })
+        .sort({ createdAt: -1 })
+        .populate('employeeId', 'name email')
+        .exec();
+      const activeSchoolIds = await getActiveSchoolIdSet(this.allocationModel, uid(user));
+      return withReadOnlyFlag(apps, user, activeSchoolIds);
+    }
+
     return this.appModel
       .find({ leadId: lead._id })
       .sort({ createdAt: -1 })
@@ -196,9 +245,15 @@ export class ApplicationsService {
   async update(id: string, dto: UpdateApplicationDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = uid(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
     const app = await this.appModel.findOne(query).exec();
     if (!app) throw new NotFoundException('Application not found');
+    await assertEmployeeCanMutate({
+      doc: app,
+      user,
+      allocationModel: this.allocationModel,
+      schoolId: app.schoolId,
+    });
 
     const fields: any = {};
     if (dto.status !== undefined) {
@@ -259,9 +314,15 @@ export class ApplicationsService {
   async recordPayment(id: string, dto: RecordPaymentDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid application ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = uid(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(uid(user)));
     const app = await this.appModel.findOne(query).exec();
     if (!app) throw new NotFoundException('Application not found');
+    await assertEmployeeCanMutate({
+      doc: app,
+      user,
+      allocationModel: this.allocationModel,
+      schoolId: app.schoolId,
+    });
 
     const payment = {
       amount: dto.amount,
@@ -381,29 +442,32 @@ export class ApplicationsService {
     params: { status?: SecondRequestStatus; skip?: number; limit?: number } = {},
   ) {
     const query: any = {};
-    if (!isManager(user)) query.requestedBy = uid(user);
+    if (!isManager(user)) Object.assign(query, buildSecondRequestHistoryQuery(uid(user)));
     if (params.status) query.status = params.status;
     const skip = Math.max(0, params.skip ?? 0);
     const limit = Math.min(200, Math.max(1, params.limit ?? 50));
-    const [data, total] = await Promise.all([
+    const [docs, total, activeSchoolIds] = await Promise.all([
       this.requestModel
         .find(query)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .populate({ path: 'leadId', select: 'name phone' })
+        .populate({ path: 'leadId', select: 'name phone schoolId' })
         .populate('requestedBy', 'name email')
         .populate('reviewedBy', 'name email')
         .exec(),
       this.requestModel.countDocuments(query).exec(),
+      !isManager(user)
+        ? getActiveSchoolIdSet(this.allocationModel, uid(user))
+        : Promise.resolve(null),
     ]);
-    return { data, total };
+    return { data: withReadOnlyFlag(docs, user, activeSchoolIds), total };
   }
 
   async getRequestById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid request ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.requestedBy = uid(user);
+    if (!isManager(user)) Object.assign(query, buildSecondRequestHistoryQuery(uid(user)));
     const req = await this.requestModel
       .findOne(query)
       .populate({ path: 'leadId', select: 'name phone' })

@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -13,10 +14,15 @@ import { GuardianPhone } from './schemas/guardian-phone.schema';
 import { CallActivity, CallOutcome } from './schemas/call-activity.schema';
 import { SchoolAllocation } from '../schools/schemas/school-allocation.schema';
 import { FollowUp, FollowUpStatus } from '../follow-ups/schemas/follow-up.schema';
+import { Meeting } from '../meetings/schemas/meeting.schema';
+import { HomeVisit } from '../home-visits/schemas/home-visit.schema';
+import { CollegeVisit } from '../college-visits/schemas/college-visit.schema';
+import { Application } from '../applications/schemas/application.schema';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { UpdateLeadDto } from './dto/update-lead.dto';
 import { CreateCallDto } from './dto/create-call.dto';
 import { normalizePhone, normalizeStudentName } from '../common/phone.util';
+import { buildEmployeeHistoryQuery, extractObjectIdString } from '../common/employee-access.util';
 
 @Injectable()
 export class LeadsService implements OnModuleInit {
@@ -28,7 +34,11 @@ export class LeadsService implements OnModuleInit {
     @InjectModel(CallActivity.name) private callModel: Model<CallActivity>,
     @InjectModel(SchoolAllocation.name) private allocationModel: Model<SchoolAllocation>,
     @InjectModel(FollowUp.name) private followUpModel: Model<FollowUp>,
-  ) { }
+    @Optional() @InjectModel(Meeting.name) private meetingModel?: Model<Meeting>,
+    @Optional() @InjectModel(HomeVisit.name) private homeVisitModel?: Model<HomeVisit>,
+    @Optional() @InjectModel(CollegeVisit.name) private collegeVisitModel?: Model<CollegeVisit>,
+    @Optional() @InjectModel(Application.name) private applicationModel?: Model<Application>,
+  ) {}
 
   async onModuleInit() {
     // Safe migration: drop obsolete unique index { schoolId: 1, phone: 1 } if present
@@ -109,6 +119,73 @@ export class LeadsService implements OnModuleInit {
     if (!has) throw new ForbiddenException('No active allocation for this school');
   }
 
+  /** Returns leadIds for which the employee has historical records they made/handled. */
+  async getHistoricalLeadIds(employeeId: string): Promise<string[]> {
+    const uid = new Types.ObjectId(employeeId);
+    const historyQuery = buildEmployeeHistoryQuery(uid);
+
+    const distinctCalls: Array<Promise<any[]>> = [
+      typeof this.callModel?.distinct === 'function'
+        ? this.callModel.distinct('leadId', { employeeId: uid }).exec()
+        : Promise.resolve([]),
+      typeof this.followUpModel?.distinct === 'function'
+        ? this.followUpModel.distinct('leadId', historyQuery).exec()
+        : Promise.resolve([]),
+      typeof this.meetingModel?.distinct === 'function'
+        ? this.meetingModel.distinct('leadId', historyQuery).exec()
+        : Promise.resolve([]),
+      typeof this.homeVisitModel?.distinct === 'function'
+        ? this.homeVisitModel.distinct('leadId', historyQuery).exec()
+        : Promise.resolve([]),
+      typeof this.collegeVisitModel?.distinct === 'function'
+        ? this.collegeVisitModel.distinct('leadId', historyQuery).exec()
+        : Promise.resolve([]),
+      typeof this.applicationModel?.distinct === 'function'
+        ? this.applicationModel.distinct('leadId', historyQuery).exec()
+        : Promise.resolve([]),
+    ];
+
+    const results = await Promise.all(distinctCalls);
+    const set = new Set<string>();
+    for (const list of results) {
+      for (const id of list ?? []) {
+        if (id) set.add(id.toString());
+      }
+    }
+    return Array.from(set);
+  }
+
+  /** Checks whether an employee has at least one historical record they created/handled on this lead. */
+  async hasHistoricalAccessToLead(employeeId: string, leadId: string): Promise<boolean> {
+    const uid = new Types.ObjectId(employeeId);
+    const leadOid = new Types.ObjectId(leadId);
+    const historyQuery = { leadId: leadOid, ...buildEmployeeHistoryQuery(uid) };
+
+    const checks: Array<Promise<any>> = [
+      typeof this.callModel?.exists === 'function'
+        ? this.callModel.exists({ leadId: leadOid, employeeId: uid })
+        : Promise.resolve(null),
+      typeof this.followUpModel?.exists === 'function'
+        ? this.followUpModel.exists(historyQuery)
+        : Promise.resolve(null),
+      typeof this.meetingModel?.exists === 'function'
+        ? this.meetingModel.exists(historyQuery)
+        : Promise.resolve(null),
+      typeof this.homeVisitModel?.exists === 'function'
+        ? this.homeVisitModel.exists(historyQuery)
+        : Promise.resolve(null),
+      typeof this.collegeVisitModel?.exists === 'function'
+        ? this.collegeVisitModel.exists(historyQuery)
+        : Promise.resolve(null),
+      typeof this.applicationModel?.exists === 'function'
+        ? this.applicationModel.exists(historyQuery)
+        : Promise.resolve(null),
+    ];
+
+    const hits = await Promise.all(checks);
+    return hits.some(Boolean);
+  }
+
   // ── Leads ────────────────────────────────────────────────────────────────────
 
   async create(dto: CreateLeadDto): Promise<Lead> {
@@ -178,6 +255,7 @@ export class LeadsService implements OnModuleInit {
     schoolId?: string,
     search?: string,
     allowedSchoolIds?: string[], // undefined = no filter (admin); [] = no access
+    historicalLeadIds?: string[],
   ): Promise<{ data: Array<Record<string, any>>; total: number }> {
     const limit_ = Math.min(limit, 200); // ponytail: hard cap
     const query: any = {};
@@ -186,16 +264,28 @@ export class LeadsService implements OnModuleInit {
       query.$text = { $search: search };
     }
 
-    if (schoolId) {
-      query.schoolId = new Types.ObjectId(schoolId);
-    }
-
     if (allowedSchoolIds !== undefined) {
       const allowed = allowedSchoolIds.map((id) => new Types.ObjectId(id));
-      // If caller already filtered by schoolId, intersect; otherwise restrict
-      query.schoolId = schoolId
-        ? { $in: allowed, $eq: new Types.ObjectId(schoolId) }
-        : { $in: allowed };
+      const histOids = (historicalLeadIds ?? [])
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+
+      const visibilityFilter =
+        histOids.length > 0
+          ? { $or: [{ schoolId: { $in: allowed } }, { _id: { $in: histOids } }] }
+          : null;
+
+      if (schoolId && visibilityFilter) {
+        query.$and = [{ schoolId: new Types.ObjectId(schoolId) }, visibilityFilter];
+      } else if (visibilityFilter) {
+        query.$or = visibilityFilter.$or;
+      } else if (schoolId) {
+        query.schoolId = { $in: allowed, $eq: new Types.ObjectId(schoolId) };
+      } else {
+        query.schoolId = { $in: allowed };
+      }
+    } else if (schoolId) {
+      query.schoolId = new Types.ObjectId(schoolId);
     }
 
     const [docs, total] = await Promise.all([
@@ -234,14 +324,19 @@ export class LeadsService implements OnModuleInit {
       });
     }
 
+    const allowedSet = allowedSchoolIds !== undefined ? new Set(allowedSchoolIds) : null;
+
     const data = docs.map((doc) => {
       const plain = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
       const callInfo = outcomeMap.get((doc._id as Types.ObjectId).toString());
+      const docSchoolId = extractObjectIdString(plain.schoolId);
+      const readOnly = allowedSet !== null ? !allowedSet.has(docSchoolId) : false;
       return {
         ...plain,
         latestOutcome: callInfo?.outcome ?? null,
         lastCalledAt: callInfo?.calledAt ?? null,
         callCount: callInfo?.callCount ?? 0,
+        readOnly,
       };
     });
 
@@ -410,6 +505,7 @@ export class LeadsService implements OnModuleInit {
               leadId: leadOid,
               callActivityId: savedCall._id,
               employeeId: empOid,
+              createdBy: empOid,
               scheduledAt: new Date(dto.followUpDate!),
               note: dto.followUpNote,
               status: FollowUpStatus.PENDING,
@@ -435,9 +531,13 @@ export class LeadsService implements OnModuleInit {
     throw new Error('Failed to assign call number after retries');
   }
 
-  async getCallHistory(leadId: string): Promise<CallActivity[]> {
+  async getCallHistory(leadId: string, onlyEmployeeId?: string): Promise<CallActivity[]> {
+    const query: any = { leadId: new Types.ObjectId(leadId) };
+    if (onlyEmployeeId) {
+      query.employeeId = new Types.ObjectId(onlyEmployeeId);
+    }
     return this.callModel
-      .find({ leadId: new Types.ObjectId(leadId) })
+      .find(query)
       .populate('employeeId', 'name email')
       .sort({ callNumber: -1, calledAt: -1 })
       .exec();

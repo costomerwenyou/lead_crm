@@ -69,19 +69,32 @@ export class LeadsController {
     if (schoolId && !isValidObjectId(schoolId)) throw new BadRequestException('Invalid school ID');
 
     let allowedSchoolIds: string[] | undefined;
+    let historicalLeadIds: string[] | undefined;
     if (!isAdmin(currentUser)) {
-      allowedSchoolIds = await this.leadsService.getEmployeeSchoolIds(
-        (currentUser as any)._id.toString(),
-      );
+      const uid = (currentUser as any)._id.toString();
+      allowedSchoolIds = await this.leadsService.getEmployeeSchoolIds(uid);
+      if (typeof this.leadsService.getHistoricalLeadIds === 'function') {
+        const hist = await this.leadsService.getHistoricalLeadIds(uid);
+        if (hist && hist.length > 0) historicalLeadIds = hist;
+      }
     }
 
-    return this.leadsService.findAll(
-      parseInt(skip, 10),
-      parseInt(limit, 10),
-      schoolId,
-      search,
-      allowedSchoolIds,
-    );
+    return historicalLeadIds
+      ? this.leadsService.findAll(
+          parseInt(skip, 10),
+          parseInt(limit, 10),
+          schoolId,
+          search,
+          allowedSchoolIds,
+          historicalLeadIds,
+        )
+      : this.leadsService.findAll(
+          parseInt(skip, 10),
+          parseInt(limit, 10),
+          schoolId,
+          search,
+          allowedSchoolIds,
+        );
   }
 
   @Get(':id')
@@ -90,11 +103,18 @@ export class LeadsController {
     const lead = await this.leadsService.findById(id);
 
     if (!isAdmin(currentUser)) {
-      const allowed = await this.leadsService.getEmployeeSchoolIds(
-        (currentUser as any)._id.toString(),
-      );
+      const uid = (currentUser as any)._id.toString();
+      const allowed = await this.leadsService.getEmployeeSchoolIds(uid);
       if (!allowed.includes(extractSchoolId(lead.schoolId))) {
-        throw new NotFoundException('Lead not found');
+        const hasHistory =
+          typeof this.leadsService.hasHistoricalAccessToLead === 'function'
+            ? await this.leadsService.hasHistoricalAccessToLead(uid, id)
+            : false;
+        if (!hasHistory) {
+          throw new NotFoundException('Lead not found');
+        }
+        const plain = typeof (lead as any).toObject === 'function' ? (lead as any).toObject() : { ...lead };
+        return { ...plain, readOnly: true };
       }
     }
     return lead;
@@ -149,10 +169,17 @@ export class LeadsController {
     const schoolId = extractSchoolId(lead.schoolId);
 
     if (!isAdmin(currentUser)) {
-      await this.leadsService.assertEmployeeAccessToSchool(
-        (currentUser as any)._id.toString(),
-        schoolId,
-      );
+      const uid = (currentUser as any)._id.toString();
+      try {
+        await this.leadsService.assertEmployeeAccessToSchool(uid, schoolId);
+      } catch (err) {
+        const hasHistory =
+          typeof this.leadsService.hasHistoricalAccessToLead === 'function'
+            ? await this.leadsService.hasHistoricalAccessToLead(uid, leadId)
+            : false;
+        if (!hasHistory) throw err;
+        return this.leadsService.getCallHistory(leadId, uid);
+      }
     }
 
     return this.leadsService.getCallHistory(leadId);

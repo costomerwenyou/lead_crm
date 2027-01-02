@@ -69,6 +69,9 @@ export class Application extends Document {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   createdBy!: Types.ObjectId;
 
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], default: [] })
+  previousEmployeeIds!: Types.ObjectId[];
+
   @Prop({ default: 0, min: 0 })
   totalFee!: number;
 

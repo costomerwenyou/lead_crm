@@ -33,6 +33,8 @@ const mockLeadsService = () => ({
   createCall: jest.fn(),
   getCallHistory: jest.fn(),
   getEmployeeSchoolIds: jest.fn(),
+  getHistoricalLeadIds: jest.fn().mockResolvedValue([]),
+  hasHistoricalAccessToLead: jest.fn().mockResolvedValue(false),
   assertEmployeeAccessToSchool: jest.fn(),
 });
 
@@ -145,6 +147,14 @@ describe('LeadsController', () => {
     leadsService.findById.mockResolvedValue(mockLead);
     leadsService.getEmployeeSchoolIds.mockResolvedValue([]); // different school
     await expect(controller.findOne(LEAD_ID, EMPLOYEE_USER)).rejects.toThrow(NotFoundException);
+  });
+
+  it('previous employee can view historical lead as readOnly when school is transferred', async () => {
+    leadsService.findById.mockResolvedValue(mockLead);
+    leadsService.getEmployeeSchoolIds.mockResolvedValue([]);
+    leadsService.hasHistoricalAccessToLead.mockResolvedValue(true);
+    const result = await controller.findOne(LEAD_ID, EMPLOYEE_USER);
+    expect(result).toMatchObject({ _id: LEAD_ID, readOnly: true });
   });
 
   it('employee can view lead when schoolId is a populated Mongoose object', async () => {

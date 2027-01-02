@@ -38,6 +38,7 @@ interface FollowUp {
   note?: string;
   status: FollowUpStatus;
   createdAt: string;
+  readOnly?: boolean;
 }
 
 interface FollowUpsProps {
@@ -605,7 +606,14 @@ export default function FollowUps({
                             · {sourceLabel(item)}
                           </p>
                         </div>
+                      <div className="flex items-center gap-1.5">
+                        {item.readOnly && (
+                          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            Read-only
+                          </span>
+                        )}
                         {statusBadge(item.status)}
+                      </div>
                       </div>
 
                       {item.note && <p className="mt-2 text-xs text-slate-700">{item.note}</p>}
@@ -615,7 +623,7 @@ export default function FollowUps({
                         </p>
                       )}
 
-                      {item.status === 'PENDING' && (
+                      {item.status === 'PENDING' && !item.readOnly && (
                         <div className="mt-3 flex flex-wrap gap-2">
                           <DirectCallButton phone={item.leadId?.phone} />
                           <button
@@ -676,13 +684,20 @@ export default function FollowUps({
                       {sourceLabel(item)} · {item.leadId?.schoolId?.name ?? '—'}
                     </p>
                   </div>
-                  {statusBadge(item.status)}
+                  <div className="flex items-center gap-1.5">
+                    {item.readOnly && (
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        Read-only
+                      </span>
+                    )}
+                    {statusBadge(item.status)}
+                  </div>
                 </div>
                 <p className="mt-2 text-xs font-medium text-slate-700">
                   {new Date(item.scheduledAt).toLocaleString()}
                 </p>
                 {item.note && <p className="mt-1 text-xs text-slate-600">{item.note}</p>}
-                {item.status === 'PENDING' && (
+                {item.status === 'PENDING' && !item.readOnly && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <DirectCallButton phone={item.leadId?.phone} />
                     <button
@@ -781,12 +796,23 @@ export default function FollowUps({
                             {item.employeeId?.name ?? 'Unknown'}
                           </td>
                         )}
-                        <td className="px-4 py-3">{statusBadge(item.status)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {statusBadge(item.status)}
+                            {item.readOnly && (
+                              <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                Read-only
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-500">
                           {item.note ?? '—'}
                         </td>
                         <td className="space-x-2 whitespace-nowrap px-4 py-3 text-sm font-medium">
-                          {item.status === 'PENDING' ? (
+                          {item.readOnly ? (
+                            <span className="text-xs text-slate-400">Read-only</span>
+                          ) : item.status === 'PENDING' ? (
                             <>
                               <DirectCallButton phone={lead?.phone} />
                               <button

@@ -151,7 +151,9 @@ describe('HomeVisitsService', () => {
       .fn()
       .mockReturnValue({ exec: jest.fn().mockResolvedValue(0) });
     await service.findAll({ employeeId: OTHER_EMPLOYEE_ID }, EMPLOYEE);
-    expect(homeVisitModel.find.mock.calls[0][0].employeeId.toString()).toBe(EMPLOYEE_ID);
+    const findQuery = homeVisitModel.find.mock.calls[0][0];
+    expect(findQuery.employeeId).toBeUndefined();
+    expect(findQuery.$or.some((c: any) => c.employeeId?.toString() === EMPLOYEE_ID)).toBe(true);
   });
 
   it('returns 404 when an employee requests another employee visit', async () => {
@@ -161,7 +163,8 @@ describe('HomeVisitsService', () => {
     };
     homeVisitModel.findOne = jest.fn().mockReturnValue(populated);
     await expect(service.findById(VISIT_ID, EMPLOYEE)).rejects.toThrow(NotFoundException);
-    expect(homeVisitModel.findOne.mock.calls[0][0].employeeId.toString()).toBe(EMPLOYEE_ID);
+    const q = homeVisitModel.findOne.mock.calls[0][0];
+    expect(q.$or.some((c: any) => c.employeeId?.toString() === EMPLOYEE_ID)).toBe(true);
   });
 
   it('returns 404 when an employee attempts to update another employee visit', async () => {
@@ -169,7 +172,23 @@ describe('HomeVisitsService', () => {
     await expect(service.update(VISIT_ID, { notes: 'Changed' }, EMPLOYEE)).rejects.toThrow(
       NotFoundException,
     );
-    expect(homeVisitModel.findOne.mock.calls[0][0].employeeId.toString()).toBe(EMPLOYEE_ID);
+    const q = homeVisitModel.findOne.mock.calls[0][0];
+    expect(q.$or.some((c: any) => c.employeeId?.toString() === EMPLOYEE_ID)).toBe(true);
+  });
+
+  it('rejects updates from old employee on transferred visit with ForbiddenException', async () => {
+    homeVisitModel.findOne = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: VISIT_ID,
+        leadId: LEAD_ID,
+        employeeId: OTHER_EMPLOYEE_ID,
+        previousEmployeeIds: [EMPLOYEE_ID],
+        status: HomeVisitStatus.SCHEDULED,
+      }),
+    });
+    await expect(service.update(VISIT_ID, { notes: 'Changed' }, EMPLOYEE)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('allows admins to filter team visits by employee and school', async () => {

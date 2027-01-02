@@ -106,7 +106,8 @@ describe('CollegeVisitsService', () => {
     };
     visits.findOne = jest.fn().mockReturnValue(result);
     await expect(service.findById(VISIT_ID, employee)).rejects.toThrow(NotFoundException);
-    expect(visits.findOne.mock.calls[0][0].employeeId.toString()).toBe(EMP);
+    const q = visits.findOne.mock.calls[0][0];
+    expect(q.$or.some((c: any) => c.employeeId?.toString() === EMP)).toBe(true);
   });
   it('rejects reversed date ranges and closed visit updates', async () => {
     await expect(

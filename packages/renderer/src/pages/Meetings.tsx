@@ -26,6 +26,7 @@ interface Meeting {
   notes?: string;
   status: Status;
   completedAt?: string;
+  readOnly?: boolean;
 }
 interface MeetingsProps {
   token: string;
@@ -538,11 +539,18 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
                 ✕
               </button>
             </div>
-            <span
-              className={`rounded-full px-2 py-1 text-xs font-semibold ${statusStyle[selected.status]}`}
-            >
-              {selected.status.replace('_', ' ')}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded-full px-2 py-1 text-xs font-semibold ${statusStyle[selected.status]}`}
+              >
+                {selected.status.replace('_', ' ')}
+              </span>
+              {selected.readOnly && (
+                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                  Read-only (Transferred)
+                </span>
+              )}
+            </div>
             {formError && (
               <p role="alert" className="text-sm text-red-600">
                 {formError}
@@ -553,7 +561,17 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
                 {actionMessage}
               </p>
             )}
-            {['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(selected.status) ? (
+            {selected.readOnly ? (
+              <div className="space-y-2 rounded bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-medium">
+                  Read-only: This meeting belongs to a transferred school and cannot be modified.
+                </p>
+                <p>Scheduled: {new Date(selected.scheduledAt).toLocaleString()}</p>
+                <p>Location: {selected.location}</p>
+                {selected.purpose && <p>Purpose: {selected.purpose}</p>}
+                {selected.notes && <p>Notes: {selected.notes}</p>}
+              </div>
+            ) : ['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(selected.status) ? (
               <p className="rounded bg-slate-50 p-3 text-sm text-slate-600">
                 This meeting is closed.{' '}
                 {selected.completedAt
@@ -647,29 +665,31 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
                 </div>
               </>
             )}
-            <div className="border-t pt-4">
-              <h4 className="mb-2 text-sm font-semibold">Next-action follow-up</h4>
-              <label className={labelClass}>Date & time</label>
-              <input
-                type="datetime-local"
-                className={inputClass}
-                value={followUpAt}
-                onChange={(e) => setFollowUpAt(e.target.value)}
-              />
-              <label className={`${labelClass} mt-3`}>Note</label>
-              <input
-                className={inputClass}
-                value={followUpNote}
-                onChange={(e) => setFollowUpNote(e.target.value)}
-                placeholder="Optional next action"
-              />
-              <button
-                onClick={addNextAction}
-                className="mt-3 rounded-md border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700"
-              >
-                Create follow-up
-              </button>
-            </div>
+            {!selected.readOnly && (
+              <div className="border-t pt-4">
+                <h4 className="mb-2 text-sm font-semibold">Next-action follow-up</h4>
+                <label className={labelClass}>Date & time</label>
+                <input
+                  type="datetime-local"
+                  className={inputClass}
+                  value={followUpAt}
+                  onChange={(e) => setFollowUpAt(e.target.value)}
+                />
+                <label className={`${labelClass} mt-3`}>Note</label>
+                <input
+                  className={inputClass}
+                  value={followUpNote}
+                  onChange={(e) => setFollowUpNote(e.target.value)}
+                  placeholder="Optional next action"
+                />
+                <button
+                  onClick={addNextAction}
+                  className="mt-3 rounded-md border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700"
+                >
+                  Create follow-up
+                </button>
+              </div>
+            )}
             <p className="border-t pt-3 text-xs text-slate-500">
               Assigned to {selected.employeeId?.name ?? '—'} · {selected.location}
             </p>

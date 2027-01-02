@@ -18,11 +18,16 @@ export class CollegeVisit extends Document {
   @Prop({ trim: true, maxlength: 5000 }) notes?: string;
   @Prop({ type: String, enum: CollegeVisitStatus, default: CollegeVisitStatus.SCHEDULED })
   status!: CollegeVisitStatus;
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  createdBy?: Types.ObjectId;
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], default: [] })
+  previousEmployeeIds!: Types.ObjectId[];
   @Prop({ type: Date }) completedAt?: Date;
 }
 
 export const CollegeVisitSchema = SchemaFactory.createForClass(CollegeVisit);
 CollegeVisitSchema.index({ employeeId: 1, scheduledAt: 1 });
+CollegeVisitSchema.index({ previousEmployeeIds: 1 });
 CollegeVisitSchema.index({ leadId: 1, scheduledAt: -1 });
 CollegeVisitSchema.index({ status: 1, scheduledAt: 1 });
 CollegeVisitSchema.index({ collegeName: 1 });

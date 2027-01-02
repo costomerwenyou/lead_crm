@@ -8,6 +8,10 @@ import {
   SchoolAllocationSchema,
 } from '../schools/schemas/school-allocation.schema';
 import { FollowUp, FollowUpSchema } from '../follow-ups/schemas/follow-up.schema';
+import { Meeting, MeetingSchema } from '../meetings/schemas/meeting.schema';
+import { HomeVisit, HomeVisitSchema } from '../home-visits/schemas/home-visit.schema';
+import { CollegeVisit, CollegeVisitSchema } from '../college-visits/schemas/college-visit.schema';
+import { Application, ApplicationSchema } from '../applications/schemas/application.schema';
 import { LeadsService } from './leads.service';
 import { LeadsController } from './leads.controller';
 import { SchoolsModule } from '../schools/schools.module';
@@ -21,6 +25,10 @@ import { AuthModule } from '../auth/auth.module';
       { name: CallActivity.name, schema: CallActivitySchema },
       { name: SchoolAllocation.name, schema: SchoolAllocationSchema },
       { name: FollowUp.name, schema: FollowUpSchema },
+      { name: Meeting.name, schema: MeetingSchema },
+      { name: HomeVisit.name, schema: HomeVisitSchema },
+      { name: CollegeVisit.name, schema: CollegeVisitSchema },
+      { name: Application.name, schema: ApplicationSchema },
     ]),
     SchoolsModule,
     AuthModule,

@@ -19,6 +19,7 @@ const mockSchoolsService = () => ({
   create: jest.fn(),
   findAll: jest.fn(),
   findById: jest.fn(),
+  getDetails: jest.fn(),
   update: jest.fn(),
   allocate: jest.fn(),
   removeAllocation: jest.fn(),
@@ -99,6 +100,13 @@ describe('SchoolsController', () => {
   it('propagates NotFoundException for unknown school', async () => {
     schoolsService.findById.mockRejectedValue(new NotFoundException('School not found'));
     await expect(controller.findOne('507f1f77bcf86cd799439011')).rejects.toThrow(NotFoundException);
+  });
+
+  it('gets complete school details', async () => {
+    const details = { _id: 's1', name: 'Test School', assignedEmployee: null, allocations: [] };
+    schoolsService.getDetails.mockResolvedValue(details);
+    const result = await controller.getDetails('507f1f77bcf86cd799439011');
+    expect(result).toBe(details);
   });
 
   // ── update ───────────────────────────────────────────────────────────────────

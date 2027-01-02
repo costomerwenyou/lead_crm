@@ -14,6 +14,13 @@ import { FollowUp, FollowUpStatus } from '../follow-ups/schemas/follow-up.schema
 import { CreateMeetingDto } from './dto/create-meeting.dto';
 import { UpdateMeetingDto } from './dto/update-meeting.dto';
 import { Meeting, MeetingStatus } from './schemas/meeting.schema';
+import {
+  assertEmployeeCanMutate,
+  buildEmployeeHistoryQuery,
+  getActiveSchoolIdSet,
+  isDocReadOnly,
+  withReadOnlyFlag,
+} from '../common/employee-access.util';
 
 export interface FindMeetingsParams {
   status?: MeetingStatus;
@@ -86,7 +93,7 @@ export class MeetingsService {
 
   async findAll(params: FindMeetingsParams, user: User) {
     const query: any = {};
-    if (!isManager(user)) query.employeeId = this.id(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.id(user)));
     else if (params.employeeId) {
       if (!Types.ObjectId.isValid(params.employeeId))
         throw new BadRequestException('Invalid employeeId');
@@ -116,7 +123,7 @@ export class MeetingsService {
     }
     const skip = Math.max(0, params.skip ?? 0);
     const limit = Math.min(200, Math.max(1, params.limit ?? 50));
-    const [data, total] = await Promise.all([
+    const [docs, total, activeSchoolIds] = await Promise.all([
       this.meetingModel
         .find(query)
         .sort({ scheduledAt: 1 })
@@ -131,8 +138,9 @@ export class MeetingsService {
         .populate('createdBy', 'name email')
         .exec(),
       this.meetingModel.countDocuments(query).exec(),
+      !isManager(user) ? getActiveSchoolIdSet(this.allocationModel, this.id(user)) : Promise.resolve(null),
     ]);
-    return { data, total };
+    return { data: withReadOnlyFlag(docs, user, activeSchoolIds), total };
   }
 
   async summary(user: User) {
@@ -182,7 +190,7 @@ export class MeetingsService {
   async findById(id: string, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid meeting ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = this.id(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.id(user)));
     const meeting = await this.meetingModel
       .findOne(query)
       .populate({
@@ -194,15 +202,29 @@ export class MeetingsService {
       .populate('createdBy', 'name email')
       .exec();
     if (!meeting) throw new NotFoundException('Meeting not found');
+    if (!isManager(user)) {
+      const activeSchoolIds = await getActiveSchoolIdSet(this.allocationModel, this.id(user));
+      const plain =
+        typeof (meeting as any).toObject === 'function'
+          ? (meeting as any).toObject()
+          : { ...meeting };
+      return { ...plain, readOnly: isDocReadOnly(plain, user, activeSchoolIds) };
+    }
     return meeting;
   }
 
   async update(id: string, dto: UpdateMeetingDto, user: User) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid meeting ID');
     const query: any = { _id: id };
-    if (!isManager(user)) query.employeeId = this.id(user);
+    if (!isManager(user)) Object.assign(query, buildEmployeeHistoryQuery(this.id(user)));
     const meeting = await this.meetingModel.findOne(query).exec();
     if (!meeting) throw new NotFoundException('Meeting not found');
+    await assertEmployeeCanMutate({
+      doc: meeting,
+      user,
+      allocationModel: this.allocationModel,
+      leadModel: this.leadModel,
+    });
     if (
       [MeetingStatus.COMPLETED, MeetingStatus.CANCELLED, MeetingStatus.NO_SHOW].includes(
         meeting.status,
@@ -268,6 +290,7 @@ export class MeetingsService {
             leadId: meeting.leadId,
             meetingId: new Types.ObjectId(id),
             employeeId: meeting.employeeId,
+            createdBy: this.id(user),
             scheduledAt: followUpDate,
             note: dto.followUpNote?.trim() || undefined,
             status: FollowUpStatus.PENDING,

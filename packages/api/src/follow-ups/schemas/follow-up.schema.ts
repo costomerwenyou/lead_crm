@@ -35,6 +35,12 @@ export class FollowUp extends Document {
 
   @Prop({ type: String, enum: FollowUpStatus, default: FollowUpStatus.PENDING })
   status!: FollowUpStatus;
+
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  createdBy?: Types.ObjectId;
+
+  @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], default: [] })
+  previousEmployeeIds!: Types.ObjectId[];
 }
 
 export const FollowUpSchema = SchemaFactory.createForClass(FollowUp);
@@ -53,6 +59,7 @@ FollowUpSchema.pre('validate', function (next) {
 });
 
 FollowUpSchema.index({ employeeId: 1, status: 1 });
+FollowUpSchema.index({ previousEmployeeIds: 1 });
 FollowUpSchema.index({ scheduledAt: 1 });
 FollowUpSchema.index({ callActivityId: 1 });
 FollowUpSchema.index({ meetingId: 1 });
