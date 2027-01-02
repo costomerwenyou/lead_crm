@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { API_URL, apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 interface ReportsProps {
   token: string;
@@ -26,6 +27,8 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
   const [endDate, setEndDate] = useState<string>('');
   const [selectedEmpId, setSelectedEmpId] = useState<string>('');
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
+  const [search, setSearch] = useState<string>('');
+  const [showFilters, setShowFilters] = useState<boolean>(false);
 
   const [employees, setEmployees] = useState<Array<{ _id: string; name: string }>>([]);
   const [schools, setSchools] = useState<Array<{ _id: string; name: string }>>([]);
@@ -209,7 +212,7 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
         [
           ['Meetings', visitsData.meetings?.total ?? 0, visitsData.meetings?.scheduled ?? 0, visitsData.meetings?.completed ?? 0],
           ['Home Visits', visitsData.homeVisits?.total ?? 0, visitsData.homeVisits?.scheduled ?? 0, visitsData.homeVisits?.completed ?? 0],
-          ['College Visits', visitsData.collegeVisits?.total ?? 0, visitsData.collegeVisits?.scheduled ?? 0, visitsData.collegeVisits?.completed ?? 0],
+          ['School Visits', visitsData.collegeVisits?.total ?? 0, visitsData.collegeVisits?.scheduled ?? 0, visitsData.collegeVisits?.completed ?? 0],
         ],
       );
     } else if (activeTab === 'applications' && appData) {
@@ -251,86 +254,111 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        {/* Period Selector */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Period</label>
-          <select
-            value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value);
-              setStartDate('');
-              setEndDate('');
-            }}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
-          >
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="week">This Week (Mon-Sun)</option>
-            <option value="last7days">Last 7 Days</option>
-            <option value="month">This Month</option>
-            <option value="last30days">Last 30 Days</option>
-            <option value="prev_month">Previous Month</option>
-          </select>
-        </div>
-
-        {/* Custom Start / End Date */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Start Date</label>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-1 text-xs"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">End Date</label>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-1 text-xs"
-          />
-        </div>
-
-        {/* Employee Filter (Manager only) */}
-        {isManager && (
+      {/* Search & Filter Bar */}
+      <SearchFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search employee, school, code, or date..."
+        showFilters={showFilters}
+        onToggleFilters={() => setShowFilters((v) => !v)}
+        hasActiveFilters={Boolean(
+          period !== 'today' || startDate || endDate || selectedEmpId || selectedSchoolId,
+        )}
+        filterAriaLabel="Toggle report filters"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Employee</label>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Period</label>
             <select
-              value={selectedEmpId}
-              onChange={(e) => setSelectedEmpId(e.target.value)}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              value={period}
+              onChange={(e) => {
+                setPeriod(e.target.value);
+                setStartDate('');
+                setEndDate('');
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
             >
-              <option value="">All Employees</option>
-              {employees.map((emp) => (
-                <option key={emp._id} value={emp._id}>
-                  {emp.name}
-                </option>
-              ))}
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="week">This Week (Mon-Sun)</option>
+              <option value="last7days">Last 7 Days</option>
+              <option value="month">This Month</option>
+              <option value="last30days">Last 30 Days</option>
+              <option value="prev_month">Previous Month</option>
             </select>
           </div>
-        )}
 
-        {/* School Filter */}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">School</label>
-          <select
-            value={selectedSchoolId}
-            onChange={(e) => setSelectedSchoolId(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
-          >
-            <option value="">All Schools</option>
-            {schools.map((sch) => (
-              <option key={sch._id} value={sch._id}>
-                {sch.name}
-              </option>
-            ))}
-          </select>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Start Date</label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">End Date</label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+
+          {isManager && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Employee</label>
+              <select
+                value={selectedEmpId}
+                onChange={(e) => setSelectedEmpId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">All Employees</option>
+                {employees.map((emp) => (
+                  <option key={emp._id} value={emp._id}>
+                    {emp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <label className="mb-1 block text-xs font-medium text-slate-600">School</label>
+              <select
+                value={selectedSchoolId}
+                onChange={(e) => setSelectedSchoolId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">All Schools</option>
+                {schools.map((sch) => (
+                  <option key={sch._id} value={sch._id}>
+                    {sch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {(period !== 'today' || startDate || endDate || selectedEmpId || selectedSchoolId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriod('today');
+                  setStartDate('');
+                  setEndDate('');
+                  setSelectedEmpId('');
+                  setSelectedSchoolId('');
+                }}
+                className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      </SearchFilterBar>
 
       {/* Tabs */}
       <div className="flex flex-wrap border-b border-slate-200">
@@ -389,7 +417,13 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {dailyData.map((d, i) => (
+                  {dailyData
+                    .filter((d) => {
+                      if (!search.trim()) return true;
+                      const q = search.trim().toLowerCase();
+                      return `${d.date} ${d.employeeName}`.toLowerCase().includes(q);
+                    })
+                    .map((d, i) => (
                     <tr key={i} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-mono font-medium text-slate-700">{d.date}</td>
                       <td className="px-4 py-3 font-semibold text-slate-900">{d.employeeName}</td>
@@ -437,7 +471,7 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
                     <th className="px-4 py-3 text-right font-medium">Pending F/U</th>
                     <th className="px-4 py-3 text-right font-medium">Meetings</th>
                     <th className="px-4 py-3 text-right font-medium">Home Visits</th>
-                    <th className="px-4 py-3 text-right font-medium">College Visits</th>
+                    <th className="px-4 py-3 text-right font-medium">School Visits</th>
                     <th className="px-4 py-3 text-right font-medium text-blue-600">Apps Created</th>
                     <th className="px-4 py-3 text-right font-medium text-emerald-600">
                       Apps Approved
@@ -445,7 +479,13 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {employeeData.map((e) => (
+                  {employeeData
+                    .filter((e) => {
+                      if (!search.trim()) return true;
+                      const q = search.trim().toLowerCase();
+                      return `${e.name} ${e.email}`.toLowerCase().includes(q);
+                    })
+                    .map((e) => (
                     <tr key={e.employeeId} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900">{e.name}</p>
@@ -503,12 +543,20 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
                     <th className="px-4 py-3 text-right font-medium">F/U</th>
                     <th className="px-4 py-3 text-right font-medium">Meetings</th>
                     <th className="px-4 py-3 text-right font-medium">Home Visits</th>
-                    <th className="px-4 py-3 text-right font-medium">College Visits</th>
+                    <th className="px-4 py-3 text-right font-medium">School Visits</th>
                     <th className="px-4 py-3 text-right font-medium text-blue-600">Apps</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {schoolData.map((s) => (
+                  {schoolData
+                    .filter((s) => {
+                      if (!search.trim()) return true;
+                      const q = search.trim().toLowerCase();
+                      return `${s.name} ${s.code} ${s.city ?? ''} ${(s.allocatedEmployees ?? []).join(' ')}`
+                        .toLowerCase()
+                        .includes(q);
+                    })
+                    .map((s) => (
                     <tr key={s.schoolId} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900">{s.name}</p>
@@ -674,7 +722,7 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
                     </p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-slate-500">From College Visits</p>
+                    <p className="text-slate-500">From School Visits</p>
                     <p className="mt-1 text-xl font-bold text-slate-800">
                       {followUpData.bySource.collegeVisits}
                     </p>
@@ -752,9 +800,9 @@ export default function Reports({ token, role }: ReportsProps): React.JSX.Elemen
                   </div>
                 </div>
 
-                {/* College Visits */}
+                {/* School Visits */}
                 <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-                  <h3 className="text-sm font-bold text-slate-800 border-b pb-2">College Visits</h3>
+                  <h3 className="text-sm font-bold text-slate-800 border-b pb-2">School Visits</h3>
                   <div className="flex justify-between text-xs">
                     <span className="text-slate-500">Total</span>
                     <span className="font-bold text-slate-800">

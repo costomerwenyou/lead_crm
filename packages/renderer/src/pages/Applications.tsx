@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 type ApplicationStatus =
   | 'DRAFT'
@@ -153,6 +154,8 @@ export default function Applications({
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [feeFilter, setFeeFilter] = useState<string>('');
+  const [search, setSearch] = useState<string>('');
+  const [showFilters, setShowFilters] = useState<boolean>(false);
   const [dragAppId, setDragAppId] = useState<string | null>(null);
 
   // Modals / Drawers
@@ -270,6 +273,29 @@ export default function Applications({
       if (fresh) setSelectedApp(fresh);
     }
   };
+
+  const filteredApplications = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return applications.filter((app) => {
+      if (statusFilter && app.status !== statusFilter) return false;
+      if (feeFilter && (app.feeStatus ?? 'UNPAID') !== feeFilter) return false;
+      if (q) {
+        const hay = [
+          app.applicationRef,
+          app.leadId?.name,
+          app.leadId?.phone,
+          app.course,
+          app.institution,
+          app.employeeId?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [applications, search, statusFilter, feeFilter]);
 
   const handleCreateInitial = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -549,11 +575,64 @@ export default function Applications({
         ))}
       </div>
 
+      {/* Search & Filter Bar */}
+      {activeTab !== 'requests' && (
+        <SearchFilterBar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder="Search ref, student, course, or counsellor..."
+          showFilters={showFilters}
+          onToggleFilters={() => setShowFilters((v) => !v)}
+          hasActiveFilters={Boolean(statusFilter || feeFilter)}
+          filterAriaLabel="Toggle application filters"
+        >
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="">All Statuses</option>
+              {STATUS_COLUMNS.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.key}
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <select
+                value={feeFilter}
+                onChange={(e) => setFeeFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+              >
+                <option value="">All Fee Statuses</option>
+                <option value="PAID">PAID</option>
+                <option value="PARTIAL">PARTIAL</option>
+                <option value="UNPAID">UNPAID</option>
+                <option value="WAIVED">WAIVED</option>
+              </select>
+              {(statusFilter || feeFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('');
+                    setFeeFilter('');
+                  }}
+                  className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+        </SearchFilterBar>
+      )}
+
       {/* PIPELINE VIEW */}
       {activeTab === 'pipeline' && (
         <div className="flex gap-4 overflow-x-auto pb-4">
           {STATUS_COLUMNS.map((col) => {
-            const colApps = applications.filter((a) => a.status === col.key);
+            const colApps = filteredApplications.filter((a) => a.status === col.key);
             const colFee = colApps.reduce((s, a) => s + (a.totalFee ?? 0), 0);
             return (
               <div
@@ -693,21 +772,6 @@ export default function Applications({
       {/* APPLICATIONS LIST VIEW */}
       {activeTab === 'applications' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-            >
-              <option value="">All Statuses</option>
-              {STATUS_COLUMNS.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.key}
-                </option>
-              ))}
-            </select>
-          </div>
-
           <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
             <table className="min-w-full divide-y divide-slate-200">
               <thead className="bg-slate-50">
@@ -723,7 +787,7 @@ export default function Applications({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {applications.map((app) => (
+                {filteredApplications.map((app) => (
                   <tr key={app._id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-700">
                       {app.applicationRef}
@@ -783,7 +847,7 @@ export default function Applications({
                     </td>
                   </tr>
                 ))}
-                {applications.length === 0 && (
+                {filteredApplications.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-4 py-8 text-center text-sm text-slate-400">
                       No applications recorded.

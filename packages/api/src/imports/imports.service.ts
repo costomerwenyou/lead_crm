@@ -29,6 +29,9 @@ export interface ParsedRow {
   phone2?: string;
   referralName?: string;
   classSection?: string;
+  district?: string;
+  fatherName?: string;
+  remarks?: string;
 }
 
 /** A validated row ready for DB insertion (duplicates already flagged). */
@@ -65,14 +68,18 @@ const HEADING_ALIASES: Record<keyof ColumnMappingDto, string[]> = {
   schoolName: ['school name', 'school'],
   address: ['home address', 'address', 'home addr'],
   phone1: [
+    'mobile no',
+    'mobile no.',
+    'mobile number',
+    'mobile',
     'phone no. 1',
     'phone no 1',
     'phone1',
-    'mobile number',
     'primary phone',
     'phone no.1',
-    'mobile no',
-    'mobile',
+    'phone no',
+    'phone',
+    'contact no',
   ],
   phone2: [
     'phone no. 2',
@@ -86,7 +93,39 @@ const HEADING_ALIASES: Record<keyof ColumnMappingDto, string[]> = {
   ],
   referralName: ['referred student name', 'reference student', 'referral', 'referred by'],
   classSection: ['class & section', 'class and section', 'class section', 'class', 'section'],
+  district: ['district names', 'district name', 'district'],
+  fatherName: ['father name', "father's name", 'father', 'guardian name', 'parent name'],
+  remarks: ['remarks', 'remark', 'notes', 'note', 'comment', 'comments'],
 };
+
+const ALL_KNOWN_ALIASES = new Set<string>([
+  'sl.no',
+  'sl no',
+  'sl. no.',
+  'sl. no',
+  's.no',
+  ...Object.values(HEADING_ALIASES).flat(),
+]);
+
+function detectHeaderRowIndex(rows: any[][]): number {
+  const limit = Math.min(rows.length, 15);
+  let bestIdx = 0;
+  let bestScore = 0;
+
+  for (let i = 0; i < limit; i++) {
+    const cells = rows[i].map((c: unknown) => String(c ?? '').toLowerCase().trim()).filter(Boolean);
+    if (cells.length < 2) continue;
+    let score = 0;
+    for (const c of cells) {
+      if (ALL_KNOWN_ALIASES.has(c)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestScore >= 2 ? bestIdx : 0;
+}
 
 function detectColumn(headers: string[], field: keyof ColumnMappingDto): string | undefined {
   const lowers = headers.map((h) => h.toLowerCase().trim());
@@ -126,33 +165,43 @@ export class ImportsService {
 
   generateTemplate(format: 'csv' | 'xlsx'): Buffer {
     const headers = [
-      'SL. No.',
-      'Date of Entry',
-      'Student Name',
+      'Sl.No',
+      'District Names',
       'School Name',
-      'Home Address',
-      'Phone No. 1',
-      'Phone No. 2',
-      'Referred Student Name',
-      'Class & Section',
+      'Student Name',
+      'Father Name',
+      'Mobile No',
+      'Remarks',
     ];
     const example = [
       1,
-      '2026-01-15',
+      'Chitradurga',
+      'Sample School Name ( 29130120813 )',
       'Sample Student',
-      'Sample School',
-      '123 Main Street',
+      'Sample Father Name',
       '9876543210',
-      '9123456780',
       '',
-      '10 A',
     ];
-    const ws = XLSX.utils.aoa_to_sheet([headers, example]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Leads');
+
     if (format === 'csv') {
+      const ws = XLSX.utils.aoa_to_sheet([headers, example]);
       return Buffer.from(XLSX.utils.sheet_to_csv(ws));
     }
+
+    const titleRow = ['Sample School Name ( 29130120813 )'];
+    const ws = XLSX.utils.aoa_to_sheet([titleRow, [], headers, example]);
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
+    ws['!cols'] = [
+      { wch: 8 },
+      { wch: 16 },
+      { wch: 36 },
+      { wch: 24 },
+      { wch: 24 },
+      { wch: 15 },
+      { wch: 22 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Leads');
     return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
   }
 
@@ -186,12 +235,32 @@ export class ImportsService {
     if (rows.length < 2)
       throw new BadRequestException('File has no data rows (only a header or empty)');
 
-    const rawHeaders: string[] = rows[0].map((h: unknown) => String(h ?? '').trim());
+    const headerIdx = detectHeaderRowIndex(rows);
+    const rawHeaders: string[] = rows[headerIdx].map((h: unknown) => String(h ?? '').trim());
     const mapping = { ...autoMap(rawHeaders), ...(columnMapping ?? {}) };
 
-    const dataRows = rows.slice(1).filter((r) => r.some((c: unknown) => String(c ?? '').trim()));
+    // Optional sheet title row above headers (e.g. "DVS HS BHARAMASAGARA ( 29130120813 )")
+    let titleSchoolFallback = '';
+    if (headerIdx > 0) {
+      for (let r = 0; r < headerIdx; r++) {
+        const nonEmpty = rows[r].map((c: unknown) => String(c ?? '').trim()).filter(Boolean);
+        if (nonEmpty.length === 1) {
+          titleSchoolFallback = nonEmpty[0];
+          break;
+        }
+      }
+    }
 
-    if (dataRows.length > MAX_ROWS) {
+    const indexedDataRows = rows
+      .slice(headerIdx + 1)
+      .map((r, offset) => ({ row: r, rowNumber: headerIdx + offset + 2 }))
+      .filter(({ row }) => row.some((c: unknown) => String(c ?? '').trim()));
+
+    if (indexedDataRows.length === 0) {
+      throw new BadRequestException('File has no data rows (only a header or empty)');
+    }
+
+    if (indexedDataRows.length > MAX_ROWS) {
       throw new BadRequestException(
         `File exceeds the ${MAX_ROWS}-row limit. Split it into smaller files.`,
       );
@@ -219,16 +288,19 @@ export class ImportsService {
       return s || undefined;
     }
 
-    const parsed: ParsedRow[] = dataRows.map((row, i) => ({
-      rowNumber: i + 2, // 1-based, +1 for header
+    const parsed: ParsedRow[] = indexedDataRows.map(({ row, rowNumber }) => ({
+      rowNumber,
       studentName: cellStr(row, mapping.studentName) ?? '',
       dateOfEntry: cellDate(row, mapping.dateOfEntry),
-      schoolNameRaw: cellStr(row, mapping.schoolName) ?? '',
+      schoolNameRaw: cellStr(row, mapping.schoolName) || titleSchoolFallback || '',
       address: cellStr(row, mapping.address),
       phone1: cellStr(row, mapping.phone1),
       phone2: cellStr(row, mapping.phone2),
       referralName: cellStr(row, mapping.referralName),
       classSection: cellStr(row, mapping.classSection),
+      district: cellStr(row, mapping.district),
+      fatherName: cellStr(row, mapping.fatherName),
+      remarks: cellStr(row, mapping.remarks),
     }));
 
     const unmappedSchoolNames = [...new Set(parsed.map((r) => r.schoolNameRaw).filter(Boolean))];
@@ -573,6 +645,9 @@ export class ImportsService {
             enquiryDate,
             referralName: row.referralName,
             classSection: row.classSection,
+            district: row.district,
+            fatherName: row.fatherName,
+            remarks: row.remarks,
             importId: imp._id,
           }).save();
 

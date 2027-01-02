@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
 import type { Page } from '../App';
-import DemoDataControls from '../components/DemoDataControls';
 import { CallTrendChart, DonutChart, FunnelBars } from '../components/Charts';
 import { DirectCallButton, toTelHref } from '../components/DirectCallButton';
 import { useFeedback } from '../components/FeedbackProvider';
@@ -564,7 +563,7 @@ export default function Overview({
               onClick={() => onNavigate?.('college-visits')}
               className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-left transition hover:border-blue-200 hover:bg-blue-50/40"
             >
-              <p className="text-xs text-slate-500">College Visits</p>
+              <p className="text-xs text-slate-500">School Visits</p>
               <p className="mt-1 text-xl font-bold text-slate-900">
                 {collegeVisitSummary?.upcoming ?? 0}
               </p>
@@ -605,8 +604,6 @@ export default function Overview({
           </div>
         </section>
       </div>
-
-      {isManager && <DemoDataControls token={token} />}
 
       {/* Admin View: Individual Employee Performance */}
       {isManager && !selectedEmpId && (

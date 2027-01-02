@@ -31,7 +31,13 @@ export class UsersService {
 
   async findAll(skip = 0, limit = 50, search?: string): Promise<{ data: User[]; total: number }> {
     const query = search
-      ? { $or: [{ name: new RegExp(search, 'i') }, { email: new RegExp(search, 'i') }] }
+      ? {
+          $or: [
+            { name: new RegExp(search, 'i') },
+            { email: new RegExp(search, 'i') },
+            { phone: new RegExp(search, 'i') },
+          ],
+        }
       : {};
 
     const [data, total] = await Promise.all([

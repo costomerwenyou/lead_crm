@@ -181,7 +181,7 @@ export default function StudentProfileDrawer({
     for (const cv of collegeVisits) {
       events.push({
         id: `cv-${cv._id}`,
-        type: 'College Visit',
+        type: 'School Visit',
         badgeClass: 'bg-blue-100 text-blue-800',
         title: `${cv.collegeName} (${cv.status})`,
         subtitle: cv.purpose || cv.collegeAddress,
@@ -455,6 +455,25 @@ export default function StudentProfileDrawer({
                     {lead.referralName ? ` · Ref: ${lead.referralName}` : ''}
                   </p>
                 </div>
+
+                {(lead.fatherName || lead.district || lead.remarks) && (
+                  <>
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Father Name
+                      </p>
+                      <p className="mt-1 text-sm text-slate-700">{lead.fatherName || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        District &amp; Remarks
+                      </p>
+                      <p className="mt-1 text-sm text-slate-700">
+                        {[lead.district, lead.remarks].filter(Boolean).join(' · ') || '—'}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Quick Stats */}

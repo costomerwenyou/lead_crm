@@ -41,7 +41,7 @@ export const PAGE_TITLES: Record<Page, string> = {
   'follow-ups': 'Follow-ups & Calendar',
   meetings: 'Meetings',
   'home-visits': 'Home Visits',
-  'college-visits': 'College Visits',
+  'college-visits': 'School Visits',
   applications: 'Applications',
   // fees: 'Fee & Admission Tracking', // Fee Tracking commented out for future update
   reports: 'Reports & Exports',

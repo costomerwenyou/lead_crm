@@ -91,9 +91,13 @@ describe('ImportsService.generateTemplate', () => {
   it('generates csv buffer with headers', () => {
     const buf = service.generateTemplate('csv');
     const csv = buf.toString();
-    expect(csv).toContain('Student Name');
-    expect(csv).toContain('Phone No. 1');
+    expect(csv).toContain('Sl.No');
+    expect(csv).toContain('District Names');
     expect(csv).toContain('School Name');
+    expect(csv).toContain('Student Name');
+    expect(csv).toContain('Father Name');
+    expect(csv).toContain('Mobile No');
+    expect(csv).toContain('Remarks');
   });
 });
 
@@ -206,6 +210,26 @@ describe('ImportsService.parseFile', () => {
     // ponytail: parseFile throws at >2000 data rows
     const buf = makeCsvBuffer(rows);
     expect(() => service.parseFile(buf, 'big.csv')).toThrow(BadRequestException);
+  });
+
+  it('parses Excel format with top title row, spacer row, District Names, Father Name, Mobile No, and Remarks', () => {
+    const buf = makeXlsxBuffer([
+      ['DVS HS BHARAMASAGARA ( 29130120813 )'],
+      [],
+      ['Sl.No', 'District Names', 'School Name', 'Student Name', 'Father Name', 'Mobile No', 'Remarks'],
+      ['6433', 'Chitradurga', 'DVS HS BHARAMASAGARA ( 29130120813 )', 'KOUSHIK R', 'RAMALINGAPPA B', '9740114480', 'Callback'],
+    ]);
+    const result = service.parseFile(buf, 'bharamasagara.xlsx');
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      rowNumber: 4,
+      district: 'Chitradurga',
+      schoolNameRaw: 'DVS HS BHARAMASAGARA ( 29130120813 )',
+      studentName: 'KOUSHIK R',
+      fatherName: 'RAMALINGAPPA B',
+      phone1: '9740114480',
+      remarks: 'Callback',
+    });
   });
 
   it('applies manual column mapping override', () => {

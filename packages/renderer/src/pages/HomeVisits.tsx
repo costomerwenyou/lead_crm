@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 type Status = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 interface School {
@@ -81,6 +82,7 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
   const [status, setStatus] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [schoolId, setSchoolId] = useState('');
@@ -263,27 +265,22 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <label className={labelClass}>Search lead, phone, or email</label>
-          <input
-            className={inputClass}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search visits"
-          />
-        </div>
-        <div>
-          <label className={labelClass}>Status</label>
+      <SearchFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search lead, phone, or email..."
+        showFilters={showFilters}
+        onToggleFilters={() => setShowFilters((v) => !v)}
+        hasActiveFilters={Boolean(status || schoolId || leadId || employeeId || startDate || endDate)}
+        filterAriaLabel="Toggle home visit filters"
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           <select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             <option value="SCHEDULED">Scheduled</option>
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
-        </div>
-        <div>
-          <label className={labelClass}>School</label>
           <select
             className={inputClass}
             value={schoolId}
@@ -299,9 +296,6 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
               </option>
             ))}
           </select>
-        </div>
-        <div>
-          <label className={labelClass}>Lead</label>
           <select className={inputClass} value={leadId} onChange={(e) => setLeadId(e.target.value)}>
             <option value="">All leads</option>
             {leads
@@ -312,10 +306,7 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
                 </option>
               ))}
           </select>
-        </div>
-        {manager && (
-          <div>
-            <label className={labelClass}>Employee</label>
+          {manager && (
             <select
               className={inputClass}
               value={employeeId}
@@ -328,28 +319,41 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
                 </option>
               ))}
             </select>
-          </div>
-        )}
-        <div>
-          <label className={labelClass}>From</label>
+          )}
           <input
             className={inputClass}
             type="date"
+            aria-label="From date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
+          <div className="flex items-center gap-2">
+            <input
+              className={inputClass}
+              type="date"
+              aria-label="To date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+            {(status || schoolId || leadId || employeeId || startDate || endDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('');
+                  setSchoolId('');
+                  setLeadId('');
+                  setEmployeeId('');
+                  setStartDate('');
+                  setEndDate('');
+                }}
+                className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
-        <div>
-          <label className={labelClass}>To</label>
-          <input
-            className={inputClass}
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-          />
-        </div>
-        <div className="self-end pb-2 text-right text-xs text-slate-400">{total} visits</div>
-      </div>
+      </SearchFilterBar>
 
       {error && (
         <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">

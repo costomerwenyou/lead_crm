@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
+import SearchFilterBar from '../components/SearchFilterBar';
+import { toTelHref } from '../components/DirectCallButton';
 
 interface Employee {
   _id: string;
   name: string;
   email: string;
+  phone?: string;
   role: string;
   isActive: boolean;
 }
@@ -40,8 +43,18 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
   const [error, setError] = useState('');
 
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE' });
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    password: '',
+    role: 'EMPLOYEE',
+  });
   const [showCreatePwd, setShowCreatePwd] = useState(false);
+  const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Reset password modal state
   const [resetTarget, setResetTarget] = useState<Employee | null>(null);
@@ -95,9 +108,15 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiFetch('/employees', token, { method: 'POST', body: JSON.stringify(formData) });
+      await apiFetch('/employees', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...formData,
+          phone: formData.phone.trim() || undefined,
+        }),
+      });
       setShowForm(false);
-      setFormData({ name: '', email: '', password: '', role: 'EMPLOYEE' });
+      setFormData({ name: '', email: '', phone: '', password: '', role: 'EMPLOYEE' });
       toast.success('Employee created.');
       fetchEmployees();
     } catch (err: any) {
@@ -174,6 +193,22 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
     }
   };
 
+  const filteredEmployees = employees.filter((emp) => {
+    if (roleFilter !== 'ALL' && emp.role !== roleFilter) return false;
+    if (statusFilter === 'ACTIVE' && !emp.isActive) return false;
+    if (statusFilter === 'INACTIVE' && emp.isActive) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      if (
+        !emp.name.toLowerCase().includes(q) &&
+        !emp.email.toLowerCase().includes(q) &&
+        !(emp.phone ?? '').toLowerCase().includes(q)
+      )
+        return false;
+    }
+    return true;
+  });
+
   if (loading) return <div className="p-4 text-slate-500">Loading employees...</div>;
   if (error) return <div className="p-4 text-red-500">{error}</div>;
 
@@ -190,11 +225,57 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
           </button>
         </div>
 
+        <SearchFilterBar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder="Search name, email, or phone..."
+          showFilters={showFilters}
+          onToggleFilters={() => setShowFilters((v) => !v)}
+          hasActiveFilters={roleFilter !== 'ALL' || statusFilter !== 'ALL'}
+          filterAriaLabel="Toggle employee filters"
+        >
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="ALL">All Roles</option>
+              <option value="EMPLOYEE">Employee</option>
+              <option value="ADMIN">Admin</option>
+              <option value="SUPER_ADMIN">Super Admin</option>
+            </select>
+            <div className="flex items-center gap-2">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active Only</option>
+                <option value="INACTIVE">Inactive Only</option>
+              </select>
+              {(roleFilter !== 'ALL' || statusFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoleFilter('ALL');
+                    setStatusFilter('ALL');
+                  }}
+                  className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+        </SearchFilterBar>
+
         {showForm && (
           <div className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
             <form
               onSubmit={handleCreate}
-              className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 items-end"
+              className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5 items-end"
             >
               <div>
                 <label className="block text-sm font-medium text-slate-700">Name</label>
@@ -214,6 +295,17 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                   className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Phone Number</label>
+                <input
+                  required
+                  type="tel"
+                  placeholder="e.g. 9876543210"
+                  className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 />
               </div>
               <div>
@@ -249,7 +341,7 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                   {role === 'SUPER_ADMIN' && <option value="SUPER_ADMIN">Super Admin</option>}
                 </select>
               </div>
-              <div className="md:col-span-2 lg:col-span-4">
+              <div className="md:col-span-2 lg:col-span-5">
                 <button
                   type="submit"
                   className="w-full rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
@@ -328,6 +420,9 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                   Email
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500">
+                  Phone
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500">
                   Role
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500">
@@ -339,13 +434,22 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
-              {employees.map((emp) => (
+              {filteredEmployees.map((emp) => (
                 <tr key={emp._id} className={selectedEmp?._id === emp._id ? 'bg-blue-50' : ''}>
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-slate-900">
                     {emp.name}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-500">
                     {emp.email}
+                  </td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-500">
+                    {toTelHref(emp.phone) ? (
+                      <a href={toTelHref(emp.phone)!} className="text-blue-600 hover:underline">
+                        {emp.phone}
+                      </a>
+                    ) : (
+                      emp.phone || '—'
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-500">
                     <span
@@ -390,9 +494,9 @@ export default function Employees({ token, role }: EmployeesProps): React.JSX.El
                   </td>
                 </tr>
               ))}
-              {employees.length === 0 && (
+              {filteredEmployees.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-4 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="px-6 py-4 text-center text-sm text-slate-500">
                     No employees found.
                   </td>
                 </tr>

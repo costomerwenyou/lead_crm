@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 type Status = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 type Lead = {
@@ -55,6 +56,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
   const [formError, setFormError] = useState('');
   const [status, setStatus] = useState('');
   const [college, setCollege] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
   const [schoolId, setSchoolId] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [leadId, setLeadId] = useState('');
@@ -98,7 +100,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
       setTotal(result.total ?? 0);
     } catch (e: any) {
       setVisits([]);
-      setError(e.message ?? 'Could not load college visits');
+      setError(e.message ?? 'Could not load school visits');
     } finally {
       setLoading(false);
     }
@@ -168,7 +170,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
     if (!selected) return;
     if (ask) {
       const ok = await confirmDialog({
-        title: 'Confirm College Visit Update',
+        title: 'Confirm School Visit Update',
         message: ask,
       });
       if (!ok) return;
@@ -180,7 +182,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
         body: JSON.stringify(body),
       });
       setSelected(null);
-      toast.success('College visit updated.');
+      toast.success('School visit updated.');
       await Promise.all([refresh(), refreshSummary()]);
     } catch (e: any) {
       setFormError(e.message ?? 'Could not update visit');
@@ -196,9 +198,9 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-slate-800">College Visit Management</h2>
+          <h2 className="text-xl font-semibold text-slate-800">School Visit Management</h2>
           <p className="text-sm text-slate-500">
-            Schedule and track college visits for prospective students.
+            Schedule and track school visits for prospective students.
           </p>
         </div>
         <button
@@ -208,7 +210,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
           }}
           className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white"
         >
-          + Schedule college visit
+          + Schedule school visit
         </button>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -219,27 +221,22 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <label className={label}>Search college</label>
-          <input
-            className={input}
-            value={college}
-            onChange={(e) => setCollege(e.target.value)}
-            placeholder="College name"
-          />
-        </div>
-        <div>
-          <label className={label}>Status</label>
+      <SearchFilterBar
+        search={college}
+        onSearchChange={setCollege}
+        placeholder="Search visited school name..."
+        showFilters={showFilters}
+        onToggleFilters={() => setShowFilters((v) => !v)}
+        hasActiveFilters={Boolean(status || schoolId || leadId || employeeId || startDate || endDate)}
+        filterAriaLabel="Toggle school visit filters"
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           <select className={input} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             {(['SCHEDULED', 'COMPLETED', 'CANCELLED'] as Status[]).map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
-        </div>
-        <div>
-          <label className={label}>School</label>
           <select
             className={input}
             value={schoolId}
@@ -255,9 +252,6 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               </option>
             ))}
           </select>
-        </div>
-        <div>
-          <label className={label}>Lead</label>
           <select className={input} value={leadId} onChange={(e) => setLeadId(e.target.value)}>
             <option value="">All leads</option>
             {leads
@@ -272,10 +266,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
                 </option>
               ))}
           </select>
-        </div>
-        {manager && (
-          <div>
-            <label className={label}>Employee</label>
+          {manager && (
             <select
               className={input}
               value={employeeId}
@@ -288,35 +279,48 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
                 </option>
               ))}
             </select>
-          </div>
-        )}
-        <div>
-          <label className={label}>From</label>
+          )}
           <input
             className={input}
             type="date"
+            aria-label="From date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
+          <div className="flex items-center gap-2">
+            <input
+              className={input}
+              type="date"
+              aria-label="To date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+            {(status || schoolId || leadId || employeeId || startDate || endDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('');
+                  setSchoolId('');
+                  setLeadId('');
+                  setEmployeeId('');
+                  setStartDate('');
+                  setEndDate('');
+                }}
+                className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
-        <div>
-          <label className={label}>To</label>
-          <input
-            className={input}
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-          />
-        </div>
-        <div className="self-end pb-2 text-right text-xs text-slate-400">{total} visits</div>
-      </div>
+      </SearchFilterBar>
       {error && (
         <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">
           {error}
         </p>
       )}
       {loading ? (
-        <p className="py-10 text-center text-sm text-slate-500">Loading college visits…</p>
+        <p className="py-10 text-center text-sm text-slate-500">Loading school visits…</p>
       ) : (
         <div className="overflow-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
           <table className="min-w-full divide-y divide-slate-200">
@@ -324,8 +328,8 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               <tr>
                 {[
                   'Lead',
-                  'School',
-                  'College',
+                  'Lead School',
+                  'Visited School',
                   ...(manager ? ['Employee'] : []),
                   'Date & time',
                   'Status',
@@ -374,7 +378,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
                     colSpan={manager ? 6 : 5}
                     className="px-4 py-8 text-center text-sm text-slate-400"
                   >
-                    No college visits found.
+                    No school visits found.
                   </td>
                 </tr>
               )}
@@ -393,7 +397,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
             className="max-h-[90vh] w-full max-w-xl space-y-3 overflow-auto rounded-xl bg-white p-6 shadow-xl"
           >
             <div className="flex justify-between">
-              <h3 className="text-lg font-semibold">Schedule college visit</h3>
+              <h3 className="text-lg font-semibold">Schedule school visit</h3>
               <button type="button" onClick={() => setCreating(false)}>
                 ✕
               </button>
@@ -438,7 +442,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               </div>
             )}
             <div>
-              <label className={label}>College name</label>
+              <label className={label}>School name</label>
               <input
                 required
                 minLength={2}
@@ -449,7 +453,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               />
             </div>
             <div>
-              <label className={label}>College address</label>
+              <label className={label}>School address</label>
               <input
                 required
                 minLength={3}
@@ -506,7 +510,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
             <div className="flex justify-between">
               <div>
                 <h3 className="text-lg font-semibold">
-                  {selected.leadId?.name ?? 'College visit'}
+                  {selected.leadId?.name ?? 'School visit'}
                 </h3>
                 <p className="text-sm text-slate-500">
                   {schoolOf(selected.leadId)} · {selected.collegeName}
@@ -532,7 +536,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
             {selected.readOnly ? (
               <div className="space-y-2 rounded bg-amber-50 p-3 text-sm text-amber-900">
                 <p className="font-medium">
-                  Read-only: This college visit belongs to a transferred school and cannot be
+                  Read-only: This school visit belongs to a transferred school and cannot be
                   modified.
                 </p>
                 <p>Scheduled: {new Date(selected.scheduledAt).toLocaleString()}</p>
@@ -551,7 +555,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
                   />
                 </div>
                 <div>
-                  <label className={label}>College name</label>
+                  <label className={label}>School name</label>
                   <input
                     className={input}
                     value={edit.collegeName}
@@ -559,7 +563,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
                   />
                 </div>
                 <div>
-                  <label className={label}>College address</label>
+                  <label className={label}>School address</label>
                   <input
                     className={input}
                     value={edit.collegeAddress}
@@ -649,7 +653,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
       )}
       {manager && summary?.byEmployee?.length ? (
         <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <h3 className="mb-3 text-sm font-semibold">College visits by employee</h3>
+          <h3 className="mb-3 text-sm font-semibold">School visits by employee</h3>
           <div className="flex flex-wrap gap-3">
             {summary.byEmployee.map((e) => (
               <span key={e.employeeId} className="rounded bg-slate-50 px-3 py-2 text-sm">

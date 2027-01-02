@@ -20,6 +20,9 @@ interface PreviewRow {
   phone2?: string;
   referralName?: string;
   classSection?: string;
+  district?: string;
+  fatherName?: string;
+  remarks?: string;
   valid: boolean;
   duplicate: boolean;
   schoolId?: string;
@@ -209,6 +212,21 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
       const data = (await res.json()) as PreviewResult;
       setPreview(data);
       setPreviewPage(0);
+
+      // Auto-match unmapped school names by UDISE code (e.g. "SCHOOL ( 29130120813 )") or exact name
+      const nextMapping: Record<string, string> = { ...schoolMapping };
+      for (const rawName of data.unmappedSchoolNames) {
+        if (nextMapping[rawName]) continue;
+        const codeMatch = rawName.match(/\(\s*([A-Za-z0-9_-]+)\s*\)/);
+        const extractedCode = codeMatch?.[1]?.toUpperCase();
+        const found = schools.find(
+          (s) =>
+            (extractedCode && s.code?.toUpperCase() === extractedCode) ||
+            s.name.trim().toLowerCase() === rawName.trim().toLowerCase(),
+        );
+        if (found) nextMapping[rawName] = found._id;
+      }
+      setSchoolMapping(nextMapping);
 
       // Pre-populate school mapping for detected schools that aren't yet mapped
       if (data.unmappedSchoolNames.length > 0) {
@@ -572,9 +590,12 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                     {[
                       { key: 'studentName', label: 'Student Name *' },
-                      { key: 'phone1', label: 'Phone No. 1 (Primary) *' },
-                      { key: 'phone2', label: 'Phone No. 2 (Alt)' },
+                      { key: 'phone1', label: 'Mobile No (Primary) *' },
                       { key: 'schoolName', label: 'School Name *' },
+                      { key: 'district', label: 'District Names' },
+                      { key: 'fatherName', label: 'Father Name' },
+                      { key: 'remarks', label: 'Remarks' },
+                      { key: 'phone2', label: 'Phone No. 2 (Alt)' },
                       { key: 'dateOfEntry', label: 'Date of Entry' },
                       { key: 'address', label: 'Home Address' },
                       { key: 'referralName', label: 'Referred Student' },
@@ -641,11 +662,12 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
                   {[
                     'Row',
                     'Status',
-                    'Student',
+                    'District',
                     'School',
-                    'Phone 1',
-                    'Phone 2',
-                    'Class',
+                    'Student',
+                    'Father Name',
+                    'Mobile No',
+                    'Remarks',
                     'Issues',
                   ].map((h) => (
                     <th
@@ -679,13 +701,14 @@ export default function BulkImport({ token, role }: BulkImportProps): React.JSX.
                         </span>
                       )}
                     </td>
+                    <td className="px-3 py-2 text-slate-600">{row.district ?? '—'}</td>
+                    <td className="px-3 py-2 text-slate-600">{row.schoolNameRaw}</td>
                     <td className="px-3 py-2 font-medium text-slate-800">
                       {row.studentName || <em className="text-slate-400">empty</em>}
                     </td>
-                    <td className="px-3 py-2 text-slate-600">{row.schoolNameRaw}</td>
+                    <td className="px-3 py-2 text-slate-600">{row.fatherName ?? '—'}</td>
                     <td className="px-3 py-2 text-slate-600">{row.phone1 ?? '—'}</td>
-                    <td className="px-3 py-2 text-slate-600">{row.phone2 ?? '—'}</td>
-                    <td className="px-3 py-2 text-slate-600">{row.classSection ?? '—'}</td>
+                    <td className="px-3 py-2 text-slate-600">{row.remarks ?? '—'}</td>
                     <td className="px-3 py-2 text-xs text-red-600">{row.errors.join('; ')}</td>
                   </tr>
                 ))}

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { API_URL } from '../api';
+import mbPuLogo from '../assets/mb-pu-logo.png';
+import weAndYouIcon from '../assets/WE&YOU-ICON_BASE.png';
 
 interface LoginProps {
   onLogin: (token: string, role: string) => void;
@@ -172,26 +174,17 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
           <div className="pointer-events-none absolute -bottom-16 -left-10 h-52 w-52 rounded-full bg-indigo-400/20 blur-2xl" />
 
           <div className="relative space-y-5">
-            <div className="inline-flex items-center gap-2.5 rounded-2xl bg-white/15 px-3.5 py-2 backdrop-blur-sm">
-              <svg
-                className="h-6 w-6 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth={1.8}
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342"
-                />
-              </svg>
-              <span className="text-sm font-semibold tracking-wide">We &amp; You Admissions</span>
+            <div className="inline-flex items-center rounded-2xl bg-white px-4 py-2.5 shadow-md ring-1 ring-white/40">
+              <img
+                src={mbPuLogo}
+                alt="MB PU Science College"
+                className="h-11 w-auto object-contain sm:h-12"
+              />
             </div>
 
             <div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                School Admission CRM
+                College Admission CRM
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-blue-100">
                 Manage school outreach, student enquiries, follow-ups, visits, and admissions in one
@@ -217,7 +210,8 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
         </div>
 
         {/* ── Right Auth Panel ── */}
-        <div className="flex flex-col justify-center bg-white p-7 sm:p-10 lg:col-span-7">
+        <div className="flex flex-col justify-between bg-white p-7 sm:p-10 lg:col-span-7">
+          <div className="my-auto">
           {mode === 'login' && (
             <div>
               <div className="mb-6">
@@ -550,6 +544,23 @@ export default function Login({ onLogin }: LoginProps): React.JSX.Element {
               </form>
             </div>
           )}
+          </div>
+
+          <div className="mt-6 flex items-center justify-end">
+            <a
+              href="https://weandyoumarketing.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg px-2 py-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            >
+              <span className="text-xs font-medium">Powered by</span>
+              <img
+                src={weAndYouIcon}
+                alt="We & You"
+                className="h-9 w-auto object-contain"
+              />
+            </a>
+          </div>
         </div>
       </div>
     </div>

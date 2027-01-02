@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 type Status = 'SCHEDULED' | 'COMPLETED' | 'POSTPONED' | 'CANCELLED' | 'NO_SHOW';
 interface Lead {
@@ -72,6 +73,8 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
   const [employeeId, setEmployeeId] = useState('');
   const [leadFilter, setLeadFilter] = useState('');
   const [date, setDate] = useState('');
+  const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
   const [selected, setSelected] = useState<Meeting | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState('');
@@ -278,9 +281,16 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-3">
-        <div>
-          <label className={labelClass}>Status</label>
+      <SearchFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search student, school, location, or purpose..."
+        showFilters={showFilters}
+        onToggleFilters={() => setShowFilters((v) => !v)}
+        hasActiveFilters={Boolean(status || date || employeeId || leadFilter)}
+        filterAriaLabel="Toggle meeting filters"
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             {(['SCHEDULED', 'COMPLETED', 'POSTPONED', 'CANCELLED', 'NO_SHOW'] as Status[]).map(
@@ -289,19 +299,13 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
               ),
             )}
           </select>
-        </div>
-        <div>
-          <label className={labelClass}>Date</label>
           <input
             className={inputClass}
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
-        </div>
-        {manager && (
-          <div>
-            <label className={labelClass}>Employee</label>
+          {manager && (
             <select
               className={inputClass}
               value={employeeId}
@@ -314,25 +318,37 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
                 </option>
               ))}
             </select>
+          )}
+          <div className="flex items-center gap-2">
+            <select
+              className={inputClass}
+              value={leadFilter}
+              onChange={(e) => setLeadFilter(e.target.value)}
+            >
+              <option value="">All leads</option>
+              {leads.map((l) => (
+                <option key={l._id} value={l._id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            {(status || date || employeeId || leadFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('');
+                  setDate('');
+                  setEmployeeId('');
+                  setLeadFilter('');
+                }}
+                className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
           </div>
-        )}
-        <div>
-          <label className={labelClass}>Lead</label>
-          <select
-            className={inputClass}
-            value={leadFilter}
-            onChange={(e) => setLeadFilter(e.target.value)}
-          >
-            <option value="">All leads</option>
-            {leads.map((l) => (
-              <option key={l._id} value={l._id}>
-                {l.name}
-              </option>
-            ))}
-          </select>
         </div>
-        <span className="ml-auto pb-2 text-xs text-slate-400">{total} meetings</span>
-      </div>
+      </SearchFilterBar>
       {error && (
         <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">
           {error}
@@ -365,7 +381,24 @@ export default function Meetings({ token, role }: MeetingsProps): React.JSX.Elem
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.map((m) => (
+              {items
+                .filter((m) => {
+                  if (!search.trim()) return true;
+                  const q = search.trim().toLowerCase();
+                  const hay = [
+                    m.leadId?.name,
+                    m.leadId?.phone,
+                    schoolName(m.leadId),
+                    m.location,
+                    m.purpose,
+                    m.employeeId?.name,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLowerCase();
+                  return hay.includes(q);
+                })
+                .map((m) => (
                 <tr
                   key={m._id}
                   className="cursor-pointer hover:bg-slate-50"

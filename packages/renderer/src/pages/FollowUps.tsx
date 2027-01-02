@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
 import { DirectCallButton, toTelHref } from '../components/DirectCallButton';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 interface Employee {
   _id: string;
@@ -87,6 +88,8 @@ export default function FollowUps({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [dueFilter, setDueFilter] = useState<'ALL' | 'OVERDUE' | 'TODAY' | 'UPCOMING'>('ALL');
   const [employeeFilter, setEmployeeFilter] = useState<string>('');
+  const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
   const [employees, setEmployees] = useState<Employee[]>([]);
 
   // Calendar state
@@ -152,7 +155,21 @@ export default function FollowUps({
   }, [followUps, todayKey]);
 
   const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return followUps.filter((f) => {
+      if (q) {
+        const hay = [
+          f.leadId?.name,
+          f.leadId?.phone,
+          f.leadId?.schoolId?.name,
+          f.note,
+          f.employeeId?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       if (dueFilter === 'ALL') return true;
       const dt = new Date(f.scheduledAt);
       if (dueFilter === 'OVERDUE') return f.status === 'PENDING' && dt < now;
@@ -160,7 +177,7 @@ export default function FollowUps({
       if (dueFilter === 'UPCOMING') return f.status === 'PENDING' && dt > endOfToday;
       return true;
     });
-  }, [followUps, dueFilter, todayKey]);
+  }, [followUps, dueFilter, todayKey, search]);
 
   // Group items by YYYY-MM-DD for calendar
   const itemsByDay = useMemo(() => {
@@ -263,7 +280,7 @@ export default function FollowUps({
     item.homeVisitId
       ? 'Home Visit'
       : item.collegeVisitId
-        ? 'College Visit'
+        ? 'School Visit'
         : item.meetingId
           ? 'Meeting'
           : 'Call';
@@ -350,29 +367,33 @@ export default function FollowUps({
         </button>
       </div>
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div>
-          <label className="mr-2 text-xs font-medium text-slate-600">Status:</label>
+      {/* Search & Filter Bar */}
+      <SearchFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search student, school, phone, or note..."
+        showFilters={showFilters}
+        onToggleFilters={() => setShowFilters((v) => !v)}
+        hasActiveFilters={statusFilter !== 'ALL' || Boolean(employeeFilter) || dueFilter !== 'ALL'}
+        filterAriaLabel="Toggle follow-up filters"
+      >
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
           >
             <option value="ALL">All Statuses</option>
             <option value="PENDING">Pending</option>
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
-        </div>
 
-        {isManager && (
-          <div>
-            <label className="mr-2 text-xs font-medium text-slate-600">Counsellor:</label>
+          {isManager && (
             <select
               value={employeeFilter}
               onChange={(e) => setEmployeeFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
             >
               <option value="">All Counsellors</option>
               {employees.map((emp) => (
@@ -381,23 +402,27 @@ export default function FollowUps({
                 </option>
               ))}
             </select>
+          )}
+
+          {(statusFilter !== 'ALL' || employeeFilter || dueFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setEmployeeFilter('');
+                setDueFilter('ALL');
+              }}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Reset
+            </button>
+          )}
+
+          <div className="ml-auto text-xs text-slate-500">
+            {filteredItems.length} shown ({total} total)
           </div>
-        )}
-
-        {dueFilter !== 'ALL' && (
-          <button
-            type="button"
-            onClick={() => setDueFilter('ALL')}
-            className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-          >
-            Clear {dueFilter.toLowerCase()} filter ✕
-          </button>
-        )}
-
-        <div className="ml-auto text-xs text-slate-500">
-          {filteredItems.length} shown ({total} total)
         </div>
-      </div>
+      </SearchFilterBar>
 
       {/* Reschedule Banner */}
       {reschedulingId && (

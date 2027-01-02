@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetch } from '../api';
 import type { Page } from '../App';
 import { DirectCallButton, toTelHref } from '../components/DirectCallButton';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 interface School {
   _id: string;
@@ -582,59 +583,19 @@ export default function Leads({
 
         {/* Search Bar + Funnel Toggle + Outcome Pills */}
         <div className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex-1">
-              <svg
-                className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth={2}
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-                />
-              </svg>
-              <input
-                type="text"
-                placeholder="Search name, phone, email..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setSkip(0);
-                }}
-                className="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-11 pr-4 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowFilters((v) => !v)}
-              aria-label="Toggle school and class filters"
-              aria-expanded={showFilters}
-              className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border shadow-sm transition ${
-                showFilters || schoolFilter || classFilter
-                  ? 'border-blue-300 bg-blue-50 text-blue-700'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M3 4.5h18l-6.75 7.5v5.25l-4.5 2.25V12L3 4.5z"
-                />
-              </svg>
-              {(schoolFilter || classFilter) && (
-                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
-              )}
-            </button>
-          </div>
-
-          {showFilters && (
-            <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:grid-cols-2">
+          <SearchFilterBar
+            search={search}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setSkip(0);
+            }}
+            placeholder="Search name, phone, email..."
+            showFilters={showFilters}
+            onToggleFilters={() => setShowFilters((v) => !v)}
+            hasActiveFilters={Boolean(schoolFilter || classFilter)}
+            filterAriaLabel="Toggle school and class filters"
+          >
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <select
                 value={schoolFilter}
                 onChange={(e) => {
@@ -679,7 +640,7 @@ export default function Leads({
                 )}
               </div>
             </div>
-          )}
+          </SearchFilterBar>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {(

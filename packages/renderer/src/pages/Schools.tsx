@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
 import { useFeedback } from '../components/FeedbackProvider';
 import { toTelHref } from '../components/DirectCallButton';
+import SearchFilterBar from '../components/SearchFilterBar';
 
 interface ContactPerson {
   name: string;
@@ -94,6 +95,9 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [assignmentFilter, setAssignmentFilter] = useState<'ALL' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
   const [skip, setSkip] = useState(0);
   const limit = 20;
 
@@ -286,7 +290,7 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
     if (currentEmp) {
       const ok = await confirmDialog({
         title: 'Change Assigned Employee',
-        message: `Change assigned employee from ${currentEmp.name} to ${newEmp?.name ?? 'selected employee'}? All leads, follow-ups, meetings, home visits, college visits, and applications for this school will transfer to ${newEmp?.name ?? 'the new employee'} with their updated statuses. ${currentEmp.name} will retain read-only access to the records they made.`,
+        message: `Change assigned employee from ${currentEmp.name} to ${newEmp?.name ?? 'selected employee'}? All leads, follow-ups, meetings, home visits, school visits, and applications for this school will transfer to ${newEmp?.name ?? 'the new employee'} with their updated statuses. ${currentEmp.name} will retain read-only access to the records they made.`,
         confirmLabel: 'Transfer & Assign',
         tone: 'primary',
       });
@@ -367,17 +371,55 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
           )}
         </div>
 
-        <div className="flex gap-2">
-          <input
-            className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
-            placeholder="Search by UDISE code, school name, taluk, city, or contact…"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setSkip(0);
-            }}
-          />
-        </div>
+        <SearchFilterBar
+          search={search}
+          onSearchChange={(val) => {
+            setSearch(val);
+            setSkip(0);
+          }}
+          placeholder="Search UDISE code, school name, taluk, city, or contact..."
+          showFilters={showFilters}
+          onToggleFilters={() => setShowFilters((v) => !v)}
+          hasActiveFilters={statusFilter !== 'ALL' || assignmentFilter !== 'ALL'}
+          filterAriaLabel="Toggle school filters"
+        >
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">Active Only</option>
+              <option value="INACTIVE">Inactive Only</option>
+            </select>
+            <div className="flex items-center gap-2">
+              <select
+                value={assignmentFilter}
+                onChange={(e) =>
+                  setAssignmentFilter(e.target.value as 'ALL' | 'ASSIGNED' | 'UNASSIGNED')
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+              >
+                <option value="ALL">All Assignments</option>
+                <option value="ASSIGNED">Assigned Employee</option>
+                <option value="UNASSIGNED">Unassigned</option>
+              </select>
+              {(statusFilter !== 'ALL' || assignmentFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('ALL');
+                    setAssignmentFilter('ALL');
+                  }}
+                  className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+        </SearchFilterBar>
 
         {error && <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
@@ -513,7 +555,15 @@ export default function Schools({ token, role }: SchoolsProps): React.JSX.Elemen
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
-                {schools.map((s) => (
+                {schools
+                  .filter((s) => {
+                    if (statusFilter === 'ACTIVE' && !s.isActive) return false;
+                    if (statusFilter === 'INACTIVE' && s.isActive) return false;
+                    if (assignmentFilter === 'ASSIGNED' && !s.assignedEmployee) return false;
+                    if (assignmentFilter === 'UNASSIGNED' && s.assignedEmployee) return false;
+                    return true;
+                  })
+                  .map((s) => (
                   <tr
                     key={s._id}
                     onClick={() => void openDetails(s)}

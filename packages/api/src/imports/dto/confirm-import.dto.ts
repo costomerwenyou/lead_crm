@@ -63,4 +63,16 @@ export class ColumnMappingDto {
   @IsString()
   @IsOptional()
   classSection?: string;
+
+  @IsString()
+  @IsOptional()
+  district?: string;
+
+  @IsString()
+  @IsOptional()
+  fatherName?: string;
+
+  @IsString()
+  @IsOptional()
+  remarks?: string;
 }

@@ -11,6 +11,10 @@ export class CreateEmployeeDto {
   email!: string;
 
   @IsString()
+  @IsOptional()
+  phone?: string;
+
+  @IsString()
   @IsNotEmpty()
   @MinLength(6)
   password!: string;

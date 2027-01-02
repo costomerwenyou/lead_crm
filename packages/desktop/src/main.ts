@@ -10,7 +10,7 @@ function createWindow(): void {
     height: 800,
     minWidth: 960,
     minHeight: 600,
-    title: 'School Admission CRM',
+    title: 'College Admission CRM',
     show: false, // prevent white flash; reveal via ready-to-show
     backgroundColor: '#f8fafc', // slate-50 — matches renderer bg, prevents flash
     webPreferences: {
@@ -31,7 +31,7 @@ function createWindow(): void {
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^tel:[+\d]+$/i.test(url)) {
+    if (/^tel:[+\d]+$/i.test(url) || /^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
       return { action: 'deny' };
     }

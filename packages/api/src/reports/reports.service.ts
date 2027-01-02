@@ -990,7 +990,7 @@ export class ReportsService {
         'Meetings Scheduled',
         'Meetings Completed',
         'Home Visits Completed',
-        'College Visits Completed',
+        'School Visits Completed',
         'Apps Created',
         'Apps Approved',
       ];
@@ -1028,7 +1028,7 @@ export class ReportsService {
         'Follow-ups',
         'Meetings',
         'Home Visits',
-        'College Visits',
+        'School Visits',
         'Applications',
       ];
       const rows = data.map((d) => [

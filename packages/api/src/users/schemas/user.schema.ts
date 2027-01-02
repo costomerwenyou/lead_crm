@@ -15,6 +15,9 @@ export class User extends Document {
   @Prop({ required: true, unique: true, lowercase: true, trim: true })
   email!: string;
 
+  @Prop({ trim: true })
+  phone?: string;
+
   // select: false ensures the hash is never accidentally returned in queries
   @Prop({ required: true, select: false })
   passwordHash!: string;

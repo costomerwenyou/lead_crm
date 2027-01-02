@@ -48,6 +48,18 @@ export class Lead extends Document {
   @Prop({ trim: true })
   classSection?: string;
 
+  /** District name from spreadsheet import. */
+  @Prop({ trim: true })
+  district?: string;
+
+  /** Father / guardian name from spreadsheet import. */
+  @Prop({ trim: true })
+  fatherName?: string;
+
+  /** Remarks / notes from spreadsheet import. */
+  @Prop({ trim: true })
+  remarks?: string;
+
   /** Reference to the LeadImport that created this record (null for manual leads). */
   @Prop({ type: Types.ObjectId, ref: 'LeadImport' })
   importId?: Types.ObjectId;
