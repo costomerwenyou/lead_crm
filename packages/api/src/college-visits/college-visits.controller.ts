@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { User } from '../users/schemas/user.schema';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Role, User } from '../users/schemas/user.schema';
 import { CreateCollegeVisitDto } from './dto/create-college-visit.dto';
 import { UpdateCollegeVisitDto } from './dto/update-college-visit.dto';
 import { CollegeVisitStatus } from './schemas/college-visit.schema';
@@ -11,7 +13,10 @@ import { CollegeVisitFilters, CollegeVisitsService } from './college-visits.serv
 @UseGuards(JwtAuthGuard)
 export class CollegeVisitsController {
   constructor(private readonly service: CollegeVisitsService) {}
-  @Post() create(@Body() dto: CreateCollegeVisitDto, @CurrentUser() user: User) {
+  @Post()
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+  create(@Body() dto: CreateCollegeVisitDto, @CurrentUser() user: User) {
     return this.service.create(dto, user);
   }
   @Get('summary') summary(@CurrentUser() user: User) {

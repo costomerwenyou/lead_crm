@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { User } from '../users/schemas/user.schema';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Role, User } from '../users/schemas/user.schema';
 import { CreateHomeVisitDto } from './dto/create-home-visit.dto';
 import { UpdateHomeVisitDto } from './dto/update-home-visit.dto';
 import { HomeVisitStatus } from './schemas/home-visit.schema';
@@ -13,6 +15,8 @@ export class HomeVisitsController {
   constructor(private readonly homeVisitsService: HomeVisitsService) {}
 
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPER_ADMIN)
   create(@Body() dto: CreateHomeVisitDto, @CurrentUser() user: User) {
     return this.homeVisitsService.create(dto, user);
   }

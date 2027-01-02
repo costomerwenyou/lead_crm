@@ -71,20 +71,18 @@ export class HomeVisitsService {
   }
 
   async create(dto: CreateHomeVisitDto, user: User) {
-    const lead = await this.getValidLead(dto.leadId, user);
-    let employeeId = this.userId(user);
-    if (isManager(user)) {
-      if (!dto.employeeId || !Types.ObjectId.isValid(dto.employeeId)) {
-        throw new BadRequestException('A valid employeeId is required');
-      }
-      const employee = await this.userModel
-        .findOne({ _id: dto.employeeId, role: Role.EMPLOYEE, isActive: true })
-        .exec();
-      if (!employee) throw new BadRequestException('Employee does not exist or is inactive');
-      employeeId = new Types.ObjectId(dto.employeeId);
-    } else if (dto.employeeId && dto.employeeId !== this.userId(user).toString()) {
-      throw new ForbiddenException('Employees cannot assign home visits to another employee');
+    if (!isManager(user)) {
+      throw new ForbiddenException('Only administrators can schedule home visits');
     }
+    const lead = await this.getValidLead(dto.leadId, user);
+    if (!dto.employeeId || !Types.ObjectId.isValid(dto.employeeId)) {
+      throw new BadRequestException('A valid employeeId is required');
+    }
+    const employee = await this.userModel
+      .findOne({ _id: dto.employeeId, role: Role.EMPLOYEE, isActive: true })
+      .exec();
+    if (!employee) throw new BadRequestException('Employee does not exist or is inactive');
+    const employeeId = new Types.ObjectId(dto.employeeId);
 
     const scheduledAt = new Date(dto.scheduledAt);
     if (isNaN(scheduledAt.getTime())) throw new BadRequestException('Invalid scheduledAt');

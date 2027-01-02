@@ -83,28 +83,14 @@ describe('HomeVisitsService', () => {
     service = module.get(HomeVisitsService);
   });
 
-  it('schedules an allocated lead for the authenticated employee', async () => {
-    await service.create(request({ employeeId: undefined }), EMPLOYEE);
-    const created = homeVisitModel.mock.calls[0][0];
-    expect(created.employeeId.toString()).toBe(EMPLOYEE_ID);
-    expect(created.leadId.toString()).toBe(LEAD_ID);
-    expect(allocationModel.exists.mock.calls[0][0].employeeId.toString()).toBe(EMPLOYEE_ID);
-    expect(allocationModel.exists.mock.calls[0][0]).toMatchObject({
-      schoolId: SCHOOL_ID,
-      isActive: true,
-    });
-  });
-
-  it('rejects employee scheduling when the lead school is not actively allocated', async () => {
-    allocationModel.exists.mockResolvedValue(null);
-    await expect(service.create(request(), EMPLOYEE)).rejects.toThrow(ForbiddenException);
-    expect(homeVisitModel).not.toHaveBeenCalled();
-  });
-
-  it('does not let an employee assign a visit to another employee', async () => {
+  it('rejects employee scheduling home visits with ForbiddenException', async () => {
+    await expect(service.create(request({ employeeId: undefined }), EMPLOYEE)).rejects.toThrow(
+      ForbiddenException,
+    );
     await expect(
       service.create(request({ employeeId: OTHER_EMPLOYEE_ID }), EMPLOYEE),
     ).rejects.toThrow(ForbiddenException);
+    expect(homeVisitModel).not.toHaveBeenCalled();
   });
 
   it('lets an admin assign a visit to an active employee', async () => {

@@ -72,16 +72,12 @@ describe('CollegeVisitsService', () => {
       .then((m) => m.get(CollegeVisitsService));
   });
 
-  it('creates for an allocated employee and derives ownership from auth', async () => {
-    await service.create({ ...dto, employeeId: undefined }, employee);
-    expect(visits.mock.calls[0][0].employeeId.toString()).toBe(EMP);
-    expect(visits.mock.calls[0][0].collegeName).toBe('Example College');
-  });
-  it('blocks unallocated employee and client ownership changes', async () => {
-    allocations.exists.mockResolvedValue(null);
+  it('rejects employee scheduling school visits with ForbiddenException', async () => {
+    await expect(service.create({ ...dto, employeeId: undefined }, employee)).rejects.toThrow(
+      ForbiddenException,
+    );
     await expect(service.create(dto, employee)).rejects.toThrow(ForbiddenException);
-    allocations.exists.mockResolvedValue({});
-    await expect(service.create(dto, employee)).rejects.toThrow(ForbiddenException);
+    expect(visits).not.toHaveBeenCalled();
   });
   it('validates leads, active schools, employee and dates', async () => {
     leads.findOne.mockReturnValueOnce({ exec: jest.fn().mockResolvedValue(null) });

@@ -11,7 +11,23 @@ type Lead = {
   isActive: boolean;
   schoolId?: { _id: string; name: string } | string;
 };
-type Employee = { _id: string; name: string; email: string; role?: string; isActive?: boolean };
+type SchoolOption = {
+  _id: string;
+  name: string;
+  code?: string;
+  taluk?: string;
+  city?: string;
+  address?: string;
+  isActive?: boolean;
+};
+type Employee = {
+  _id: string;
+  employeeId?: string;
+  name: string;
+  email?: string;
+  role?: string;
+  isActive?: boolean;
+};
 type Visit = {
   _id: string;
   leadId: Lead;
@@ -37,6 +53,22 @@ const input = 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm';
 const label = 'mb-1 block text-xs font-medium text-slate-600';
 const schoolOf = (lead?: Lead) =>
   lead?.schoolId && typeof lead.schoolId === 'object' ? lead.schoolId.name : '—';
+const formatSchoolAddress = (s?: SchoolOption) =>
+  s ? [s.address, s.taluk, s.city].filter((v) => v && v.trim()).join(', ') : '';
+const getSelfFromToken = (token: string): Employee | null => {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1]));
+    if (!payload?.sub) return null;
+    return {
+      _id: payload.sub,
+      employeeId: payload.employeeId,
+      name: payload.name || payload.employeeId || payload.email || 'Current User',
+      email: payload.email,
+    };
+  } catch {
+    return null;
+  }
+};
 const toLocalInput = (value: string) => {
   const d = new Date(value);
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -50,6 +82,10 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [schoolList, setSchoolList] = useState<SchoolOption[]>([]);
+  const [schoolLeads, setSchoolLeads] = useState<Lead[]>([]);
+  const [schoolLeadsLoading, setSchoolLeadsLoading] = useState(false);
+  const [modalSchoolId, setModalSchoolId] = useState('');
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -64,9 +100,10 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
   const [endDate, setEndDate] = useState('');
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Visit | null>(null);
+  const selfUser = getSelfFromToken(token);
   const [form, setForm] = useState({
     leadId: '',
-    employeeId: '',
+    employeeId: !manager && selfUser ? selfUser._id : '',
     scheduledAt: '',
     collegeName: '',
     collegeAddress: '',
@@ -120,6 +157,11 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
     apiFetch('/leads?limit=200', token)
       .then((r: any) => setLeads((r.data ?? []).filter((l: Lead) => l.isActive)))
       .catch(() => setLeads([]));
+    apiFetch('/schools?limit=200', token)
+      .then((r: any) =>
+        setSchoolList((r.data ?? []).filter((s: SchoolOption) => s.isActive !== false)),
+      )
+      .catch(() => setSchoolList([]));
     if (manager)
       apiFetch('/employees?limit=200', token)
         .then((r: any) =>
@@ -127,27 +169,106 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
         )
         .catch(() => setEmployees([]));
   }, [token, manager, refreshSummary]);
-  const schools = Array.from(
-    new Map(
-      leads.flatMap((l) =>
-        l.schoolId && typeof l.schoolId === 'object' ? [[l.schoolId._id, l.schoolId] as const] : [],
-      ),
-    ).values(),
-  );
+  const schools =
+    schoolList.length > 0
+      ? schoolList
+      : Array.from(
+          new Map(
+            leads.flatMap((l) =>
+              l.schoolId && typeof l.schoolId === 'object'
+                ? [[l.schoolId._id, l.schoolId] as const]
+                : [],
+            ),
+          ).values(),
+        );
+
+  const handleModalSchoolChange = async (nextSchoolId: string) => {
+    setModalSchoolId(nextSchoolId);
+    const chosen = schoolList.find((s) => s._id === nextSchoolId);
+    setForm((prev) => ({
+      ...prev,
+      leadId: '',
+      collegeName: chosen?.name ?? '',
+      collegeAddress: formatSchoolAddress(chosen),
+    }));
+    if (!nextSchoolId) {
+      setSchoolLeads([]);
+      return;
+    }
+    setSchoolLeadsLoading(true);
+    try {
+      const res: any = await apiFetch(`/leads?schoolId=${nextSchoolId}&limit=200`, token);
+      setSchoolLeads((res.data ?? []).filter((l: Lead) => l.isActive));
+    } catch {
+      setSchoolLeads(
+        leads.filter(
+          (l) =>
+            (typeof l.schoolId === 'object' ? l.schoolId?._id : l.schoolId) === nextSchoolId,
+        ),
+      );
+    } finally {
+      setSchoolLeadsLoading(false);
+    }
+  };
+
+  const resetScheduleModal = () => {
+    setFormError('');
+    setModalSchoolId('');
+    setSchoolLeads([]);
+    setForm({
+      leadId: '',
+      employeeId: !manager && selfUser ? selfUser._id : '',
+      scheduledAt: '',
+      collegeName: '',
+      collegeAddress: '',
+      purpose: '',
+      notes: '',
+    });
+  };
 
   const schedule = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
+    if (!modalSchoolId) {
+      setFormError('Please select a school.');
+      return;
+    }
+    if (!form.leadId) {
+      setFormError('Please select a student.');
+      return;
+    }
+    if (form.collegeAddress.trim().length < 3) {
+      setFormError('School address must be at least 3 characters.');
+      return;
+    }
+    if (manager && !form.employeeId) {
+      setFormError('Please select a responsible employee.');
+      return;
+    }
+    if (!form.scheduledAt) {
+      setFormError('Please select a date and time.');
+      return;
+    }
+    if (!form.purpose.trim()) {
+      setFormError('Please enter the visit purpose.');
+      return;
+    }
     try {
       await apiFetch('/college-visits', token, {
         method: 'POST',
         body: JSON.stringify({
-          ...form,
+          leadId: form.leadId,
+          collegeName: form.collegeName.trim(),
+          collegeAddress: form.collegeAddress.trim(),
           scheduledAt: new Date(form.scheduledAt).toISOString(),
+          purpose: form.purpose.trim(),
+          ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
           employeeId: manager ? form.employeeId : undefined,
         }),
       });
       setCreating(false);
+      resetScheduleModal();
+      toast.success('School visit scheduled.');
       await Promise.all([refresh(), refreshSummary()]);
     } catch (e: any) {
       setFormError(e.message ?? 'Could not schedule visit');
@@ -200,18 +321,22 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
         <div>
           <h2 className="text-xl font-semibold text-slate-800">School Visit Management</h2>
           <p className="text-sm text-slate-500">
-            Schedule and track school visits for prospective students.
+            {manager
+              ? 'Schedule and track school visits for prospective students.'
+              : 'View and update your assigned school visits.'}
           </p>
         </div>
-        <button
-          onClick={() => {
-            setFormError('');
-            setCreating(true);
-          }}
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-        >
-          + Schedule school visit
-        </button>
+        {manager && (
+          <button
+            onClick={() => {
+              resetScheduleModal();
+              setCreating(true);
+            }}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+          >
+            + Schedule school visit
+          </button>
+        )}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {cards.map(([title, count, color]) => (
@@ -386,7 +511,7 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
           </table>
         </div>
       )}
-      {creating && (
+      {manager && creating && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           onClick={() => setCreating(false)}
@@ -408,63 +533,97 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               </p>
             )}
             <div>
-              <label className={label}>Lead</label>
+              <label className={label}>School *</label>
               <select
                 required
                 className={input}
-                value={form.leadId}
-                onChange={(e) => setForm({ ...form, leadId: e.target.value })}
+                value={modalSchoolId}
+                onChange={(e) => void handleModalSchoolChange(e.target.value)}
               >
-                <option value="">Select lead</option>
-                {leads.map((l) => (
-                  <option key={l._id} value={l._id}>
-                    {l.name} · {schoolOf(l)}
+                <option value="">Select school</option>
+                {schoolList.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.name}
+                    {s.code ? ` (${s.code})` : ''}
                   </option>
                 ))}
               </select>
             </div>
-            {manager && (
-              <div>
-                <label className={label}>Responsible employee</label>
-                <select
-                  required
-                  className={input}
-                  value={form.employeeId}
-                  onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
-                >
-                  <option value="">Select employee</option>
-                  {employees.map((e) => (
-                    <option key={e._id} value={e._id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             <div>
-              <label className={label}>School name</label>
-              <input
+              <label className={label}>Student *</label>
+              <select
                 required
-                minLength={2}
-                maxLength={160}
-                className={input}
-                value={form.collegeName}
-                onChange={(e) => setForm({ ...form, collegeName: e.target.value })}
-              />
+                disabled={!modalSchoolId || schoolLeadsLoading}
+                className={`${input} disabled:bg-slate-100 disabled:text-slate-400`}
+                value={form.leadId}
+                onChange={(e) => setForm({ ...form, leadId: e.target.value })}
+              >
+                <option value="">
+                  {!modalSchoolId
+                    ? 'Select a school first'
+                    : schoolLeadsLoading
+                      ? 'Loading students…'
+                      : schoolLeads.length === 0
+                        ? 'No students found in this school'
+                        : 'Select student'}
+                </option>
+                {schoolLeads.map((l) => (
+                  <option key={l._id} value={l._id}>
+                    {l.name}
+                    {l.phone ? ` · ${l.phone}` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className={label}>School address</label>
+              <label className={label}>Address *</label>
               <input
                 required
                 minLength={3}
                 maxLength={300}
+                placeholder={
+                  modalSchoolId
+                    ? 'Fetched from school (edit if needed)'
+                    : 'Select a school to fetch address'
+                }
                 className={input}
                 value={form.collegeAddress}
                 onChange={(e) => setForm({ ...form, collegeAddress: e.target.value })}
               />
             </div>
             <div>
-              <label className={label}>Date & time</label>
+              <label className={label}>Responsible Employee *</label>
+              {manager ? (
+                <select
+                  required
+                  className={input}
+                  value={form.employeeId}
+                  onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
+                >
+                  <option value="">Select responsible employee</option>
+                  {employees.map((e) => (
+                    <option key={e._id} value={e._id}>
+                      {e.employeeId ? `[${e.employeeId}] ` : ''}
+                      {e.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  required
+                  className={input}
+                  value={form.employeeId}
+                  onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
+                >
+                  <option value={selfUser?._id ?? ''}>
+                    {selfUser?.employeeId ? `[${selfUser.employeeId}] ` : ''}
+                    {selfUser?.name ?? 'Current Employee'}
+                  </option>
+                </select>
+              )}
+            </div>
+            <div>
+              <label className={label}>Date &amp; Time *</label>
               <input
                 required
                 type="datetime-local"
@@ -474,19 +633,21 @@ export default function CollegeVisits({ token, role }: Props): React.JSX.Element
               />
             </div>
             <div>
-              <label className={label}>Purpose</label>
+              <label className={label}>Purpose *</label>
               <textarea
                 required
                 maxLength={500}
+                placeholder="Enter visit purpose"
                 className={input}
                 value={form.purpose}
                 onChange={(e) => setForm({ ...form, purpose: e.target.value })}
               />
             </div>
             <div>
-              <label className={label}>Notes</label>
+              <label className={label}>Note (Optional)</label>
               <textarea
                 maxLength={5000}
+                placeholder="Optional note"
                 className={input}
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}

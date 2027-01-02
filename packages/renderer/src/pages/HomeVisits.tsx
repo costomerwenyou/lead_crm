@@ -242,14 +242,20 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-slate-800">Home Visit Management</h2>
-          <p className="text-sm text-slate-500">Schedule and track visits with student families.</p>
+          <p className="text-sm text-slate-500">
+            {manager
+              ? 'Schedule and track visits with student families.'
+              : 'View and update your assigned home visits.'}
+          </p>
         </div>
-        <button
-          onClick={openSchedule}
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          + Schedule home visit
-        </button>
+        {manager && (
+          <button
+            onClick={openSchedule}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            + Schedule home visit
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -454,7 +460,7 @@ export default function HomeVisits({ token, role }: HomeVisitsProps): React.JSX.
         </section>
       ) : null}
 
-      {showForm && (
+      {manager && showForm && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           role="dialog"
